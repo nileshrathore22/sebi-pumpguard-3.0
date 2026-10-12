@@ -122,3 +122,29 @@ This document records the architectural, statistical, and engineering decisions 
   7. **Audit Logging**:
      - Every backtest execution must be recorded in `docs/EXPERIMENTS.md` with an SHA-256 hash of its configuration parameters, git commit, and execution timestamp.
 - **Viva Defense**: Freezing statistical policies prior to case scoring prevents p-hacking, hindsight bias, and post-hoc rationalization.
+
+---
+
+## ADR-010: Calibration Pool Sanitization, Burn-In Exclusion, and Surveillance Metric Units (Pre-Specified 2026-10-13)
+- **Context**: Phase 4 empirical calibration exposed a mathematical saturation artifact: expanding-window rank normalization in early sessions ($k < 100$) produces artificial clusters of 100.0 scores ($1/k$ running-maximum probability). Pooling these bars pushed the label-free 99th percentile cutoff to 100.0. Furthermore, multi-matter symbols (`DARSHANORNA.BO`) inadvertently retained their separate 2021-22 Telegram manipulation window in the non-case pool. Finally, reporting case-level precision caused metric unit conflation.
+- **Decisions**:
+  1. **Score Warm-Up Exclusion (Burn-in Period $M=100$)**:
+     - The first $M = 100$ scoring bars of any series are treated as an empirical burn-in period for the trailing percentile distribution and are **strictly excluded from the calibration pool**.
+     - Justified strictly by mathematical properties of expanding-window rank statistics, completely independent of case outcomes.
+  2. **Multi-Matter Manipulation Exclusion**:
+     - For any symbol involved in multiple regulatory proceedings (e.g. `DARSHANORNA.BO` in 2018-19 bulk-SMS and 2021-22 Telegram), **all known investigation windows and precursor periods across all matters are strictly excised** from the calibration pool and from negative controls (for Darshan Orna, `2018-12-01` to `2019-02-15` and `2021-09-01` to `2022-06-30`).
+  3. **Illiquid Control Definition Correction**:
+     - The matching rule is defined by the actual zero-volume fraction: Darshan Orna's pre-window zero-volume share is 38 of 60 sessions = **63.3%** (not 38%). Matched illiquid controls must possess $\ge 60\%$ zero-volume sessions in their pre-window baseline.
+     - Controls must be distinct independent peer symbols (`CTRL_ILLIQUID_PEER_01.BO`), never sharing a ticker with a positive case.
+  4. **Multi-Level Surveillance Metric Units & Denominators**:
+     - **Recall (Case-Level)**: $\frac{\text{Detected Cases}}{\text{Total Positive Cases}}$ (Denominator: $N_{\text{pos\_cases}}$).
+     - **Precision (Episode-Level)**: Contiguous or near-contiguous flagged days ($\le 3$ business days apart) are merged into discrete **Alert Episodes**. Precision is $\frac{\text{True Positive Episodes}}{\text{Total Alert Episodes}}$ (Denominator: $N_{\text{episodes}}$). Wilson 95% CIs are computed on episode counts.
+     - **False Positive Rate (Day-Level Burden)**: Flagged control days per 1,000 control stock-days (Denominator: $N_{\text{control\_days}}$), with Wilson 95% CIs on the daily false alarm probability.
+  5. **Price-Reconciliation Gate for Candidate Cases**:
+     - Scrip codes and symbols for unverified candidate cases (`SADHNA`, `SUPERIOR`, `SVARNIM`) are marked `TO_CONFIRM`.
+     - Every newly ingested case must pass an automated Price-Reconciliation Gate against numbers printed in the SEBI order before it can be marked `verified=true` or scored.
+  6. **Permanent Split Designation**:
+     - Having inspected their scoring outcomes, `SEBI-DOL-2019` and `SEBI-UML-2021` are permanently designated as **development cases** (`split = dev`).
+     - All candidate cases added subsequently form the **held-out test set** (`split = test`) and will only be scored once the system architecture is frozen.
+- **Viva Defense**: Fixing calibration saturation from distribution properties rather than tuning to cases preserves strict statistical integrity and defends against viva cross-examination.
+

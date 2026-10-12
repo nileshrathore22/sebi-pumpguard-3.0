@@ -14,55 +14,69 @@
     }
   ],
   "calibration_report": {
-    "calibrated_threshold": 100.0,
+    "calibrated_threshold": 97.3,
     "target_alert_rate_budget": 0.01,
-    "empirical_alert_rate": 0.0128,
-    "flagged_normal_days_per_1000": 12.8,
-    "calibration_samples": 2576,
-    "methodology": "label_free_quantile_budget"
+    "empirical_alert_rate": 0.0103,
+    "flagged_normal_days_per_1000": 10.3,
+    "calibration_samples": 2046,
+    "methodology": "label_free_quantile_budget",
+    "burn_in_bars_excluded": 100
+  },
+  "embargo_wiring_proof": {
+    "training_cutoff_primary": "t - 21 bars (constant 21-day embargo)",
+    "training_cutoff_sensitivity": "t bars (no embargo gap)",
+    "bars_evaluated": 3024,
+    "mean_raw_score_delta": 0.011443,
+    "max_raw_score_delta": 0.150601,
+    "pct_bars_with_score_delta": 99.97
   },
   "primary_model": {
     "name": "WalkForwardIsolationForest",
     "embargo_days": 21,
     "refit_interval": 21,
     "min_history_bars": 60,
-    "threshold": 100.0,
+    "threshold": 97.29612038605777,
     "metrics": {
-      "true_positives": 0,
-      "false_negatives": 2,
-      "false_positives_cases": 2,
-      "true_negatives_cases": 2,
-      "total_positive_cases": 2,
-      "total_control_cases": 4,
-      "recall": 0.0,
-      "recall_wilson_95_ci": [
-        0.0,
-        0.6576
+      "case_level_recall": 0.5,
+      "case_level_recall_wilson_95_ci": [
+        0.0945,
+        0.9055
       ],
-      "precision": 0.0,
-      "precision_wilson_95_ci": [
-        0.0,
-        0.6576
+      "true_positive_cases": 1,
+      "false_negative_cases": 1,
+      "denominator_positive_cases": 2,
+      "episode_level_precision": 0.0909,
+      "episode_level_precision_wilson_95_ci": [
+        0.0162,
+        0.3774
       ],
-      "f1_score": 0.0,
-      "total_control_stock_days": 300,
-      "flagged_control_stock_days": 2,
-      "fpr_per_1000_stock_days": 6.67,
-      "mean_lead_time_from_start_days": null,
-      "median_lead_time_from_start_days": null,
-      "mean_lead_time_to_peak_days": null,
-      "median_lead_time_to_peak_days": null
+      "true_positive_episodes": 1,
+      "false_positive_episodes": 10,
+      "denominator_total_alert_episodes": 11,
+      "f1_score": 0.1538,
+      "fpr_per_1000_stock_days": 19.57,
+      "fpr_per_1000_wilson_95_ci": [
+        11.0,
+        34.7
+      ],
+      "flagged_control_stock_days": 11,
+      "denominator_control_stock_days": 562,
+      "mean_days_from_window_start": 0.0,
+      "mean_days_from_precursor_start": 26.0,
+      "mean_days_to_peak": 24.0
     },
     "case_details": [
       {
         "case_id": "SEBI-DOL-2019",
         "symbol": "DARSHANORNA.BO",
         "regime": "illiquid_regime",
-        "detected": false,
+        "detected": true,
         "peak_score": 98.22,
-        "first_alert_date": null,
-        "lead_time_from_start_days": null,
-        "lead_time_to_peak_days": null
+        "first_alert_date": "2019-01-07",
+        "days_from_window_start": 0,
+        "days_from_precursor_start": 26,
+        "days_to_peak": 24,
+        "detection_nature": "CONCURRENT_ON_WINDOW_START"
       },
       {
         "case_id": "SEBI-UML-2021",
@@ -71,109 +85,216 @@
         "detected": false,
         "peak_score": 88.68,
         "first_alert_date": null,
-        "lead_time_from_start_days": null,
-        "lead_time_to_peak_days": null
+        "days_from_window_start": null,
+        "days_from_precursor_start": null,
+        "days_to_peak": null,
+        "detection_nature": "NOT_DETECTED"
       }
     ],
     "control_details": [
       {
-        "case_id": "CTRL_ILLIQUID_DOL_01",
-        "symbol": "CTRL_ILLIQUID_539884.BO",
+        "case_id": "CTRL_ILLIQUID_PEER_01",
+        "symbol": "CTRL_ILLIQUID_PEER_01.BO",
         "detected": false,
         "total_days": 19,
         "flagged_days": 0
       },
       {
-        "case_id": "CTRL_LIQUID_UML_01",
-        "symbol": "CTRL_LIQUID_538944.BO",
-        "detected": false,
+        "case_id": "CTRL_LIQUID_METALS_01",
+        "symbol": "CTRL_LIQUID_METALS_01.BO",
+        "detected": true,
         "total_days": 20,
-        "flagged_days": 0
+        "flagged_days": 1
       },
       {
-        "case_id": "CTRL_SURV_01",
-        "symbol": "CTRL_SURV_INFIBEAM.BO",
+        "case_id": "CTRL_SURV_FINTECH_01",
+        "symbol": "CTRL_SURV_FINTECH_01.BO",
         "detected": true,
         "total_days": 129,
-        "flagged_days": 1
+        "flagged_days": 3
       },
       {
-        "case_id": "CTRL_SURV_02",
-        "symbol": "CTRL_SURV_POWER.BO",
+        "case_id": "CTRL_SURV_POWER_01",
+        "symbol": "CTRL_SURV_POWER_01.BO",
         "detected": true,
         "total_days": 132,
-        "flagged_days": 1
+        "flagged_days": 2
+      },
+      {
+        "case_id": "CTRL_SURV_ENERGY_01",
+        "symbol": "CTRL_SURV_ENERGY_01.BO",
+        "detected": true,
+        "total_days": 262,
+        "flagged_days": 5
+      }
+    ],
+    "alert_episodes_positives": [
+      {
+        "episode_start": "2019-01-07",
+        "episode_end": "2019-01-07",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "SEBI-DOL-2019",
+        "symbol": "DARSHANORNA.BO"
+      }
+    ],
+    "alert_episodes_controls": [
+      {
+        "episode_start": "2021-12-21",
+        "episode_end": "2021-12-21",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_LIQUID_METALS_01",
+        "symbol": "CTRL_LIQUID_METALS_01.BO"
+      },
+      {
+        "episode_start": "2019-01-16",
+        "episode_end": "2019-01-16",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_FINTECH_01",
+        "symbol": "CTRL_SURV_FINTECH_01.BO"
+      },
+      {
+        "episode_start": "2019-02-01",
+        "episode_end": "2019-02-01",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_FINTECH_01",
+        "symbol": "CTRL_SURV_FINTECH_01.BO"
+      },
+      {
+        "episode_start": "2019-03-15",
+        "episode_end": "2019-03-15",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_FINTECH_01",
+        "symbol": "CTRL_SURV_FINTECH_01.BO"
+      },
+      {
+        "episode_start": "2021-07-14",
+        "episode_end": "2021-07-14",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_POWER_01",
+        "symbol": "CTRL_SURV_POWER_01.BO"
+      },
+      {
+        "episode_start": "2021-09-10",
+        "episode_end": "2021-09-10",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_POWER_01",
+        "symbol": "CTRL_SURV_POWER_01.BO"
+      },
+      {
+        "episode_start": "2020-01-15",
+        "episode_end": "2020-01-15",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_ENERGY_01",
+        "symbol": "CTRL_SURV_ENERGY_01.BO"
+      },
+      {
+        "episode_start": "2020-01-31",
+        "episode_end": "2020-01-31",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_ENERGY_01",
+        "symbol": "CTRL_SURV_ENERGY_01.BO"
+      },
+      {
+        "episode_start": "2020-03-13",
+        "episode_end": "2020-03-16",
+        "alert_days_count": 2,
+        "span_calendar_days": 4,
+        "case_id": "CTRL_SURV_ENERGY_01",
+        "symbol": "CTRL_SURV_ENERGY_01.BO"
+      },
+      {
+        "episode_start": "2020-08-11",
+        "episode_end": "2020-08-11",
+        "alert_days_count": 1,
+        "span_calendar_days": 1,
+        "case_id": "CTRL_SURV_ENERGY_01",
+        "symbol": "CTRL_SURV_ENERGY_01.BO"
       }
     ]
   },
   "sensitivity_no_embargo": {
     "name": "WalkForwardIsolationForest",
     "embargo_days": 0,
-    "threshold": 100.0,
+    "threshold": 97.29612038605777,
     "metrics": {
-      "true_positives": 0,
-      "false_negatives": 2,
-      "false_positives_cases": 2,
-      "true_negatives_cases": 2,
-      "total_positive_cases": 2,
-      "total_control_cases": 4,
-      "recall": 0.0,
-      "recall_wilson_95_ci": [
+      "case_level_recall": 0.0,
+      "case_level_recall_wilson_95_ci": [
         0.0,
         0.6576
       ],
-      "precision": 0.0,
-      "precision_wilson_95_ci": [
+      "true_positive_cases": 0,
+      "false_negative_cases": 2,
+      "denominator_positive_cases": 2,
+      "episode_level_precision": 0.0,
+      "episode_level_precision_wilson_95_ci": [
         0.0,
-        0.6576
+        0.2775
       ],
+      "true_positive_episodes": 0,
+      "false_positive_episodes": 10,
+      "denominator_total_alert_episodes": 10,
       "f1_score": 0.0,
-      "total_control_stock_days": 300,
-      "flagged_control_stock_days": 2,
-      "fpr_per_1000_stock_days": 6.67,
-      "mean_lead_time_from_start_days": null,
-      "median_lead_time_from_start_days": null,
-      "mean_lead_time_to_peak_days": null,
-      "median_lead_time_to_peak_days": null
+      "fpr_per_1000_stock_days": 19.57,
+      "fpr_per_1000_wilson_95_ci": [
+        11.0,
+        34.7
+      ],
+      "flagged_control_stock_days": 11,
+      "denominator_control_stock_days": 562,
+      "mean_days_from_window_start": null,
+      "mean_days_from_precursor_start": null,
+      "mean_days_to_peak": null
     },
-    "delta_recall": 0.0,
-    "delta_precision": 0.0,
+    "delta_recall": -0.5,
+    "delta_precision": -0.0909,
     "delta_fpr_per_1000": 0.0
   },
   "baselines": {
     "rule_based_composite": {
-      "true_positives": 1,
-      "false_negatives": 1,
-      "false_positives_cases": 2,
-      "true_negatives_cases": 2,
-      "total_positive_cases": 2,
-      "total_control_cases": 4,
-      "recall": 0.5,
-      "recall_wilson_95_ci": [
+      "case_level_recall": 0.5,
+      "case_level_recall_wilson_95_ci": [
         0.0945,
         0.9055
       ],
-      "precision": 0.3333,
-      "precision_wilson_95_ci": [
-        0.0615,
-        0.7923
+      "true_positive_cases": 1,
+      "false_negative_cases": 1,
+      "denominator_positive_cases": 2,
+      "episode_level_precision": 0.25,
+      "episode_level_precision_wilson_95_ci": [
+        0.0456,
+        0.6994
       ],
-      "f1_score": 0.4,
-      "total_control_stock_days": 300,
-      "flagged_control_stock_days": 4,
-      "fpr_per_1000_stock_days": 13.33,
-      "mean_lead_time_from_start_days": null,
-      "median_lead_time_from_start_days": null,
-      "mean_lead_time_to_peak_days": null,
-      "median_lead_time_to_peak_days": null
+      "true_positive_episodes": 1,
+      "false_positive_episodes": 3,
+      "denominator_total_alert_episodes": 4,
+      "f1_score": 0.3333,
+      "fpr_per_1000_stock_days": 5.34,
+      "fpr_per_1000_wilson_95_ci": [
+        1.8,
+        15.6
+      ],
+      "flagged_control_stock_days": 3,
+      "denominator_control_stock_days": 562,
+      "mean_days_from_window_start": null,
+      "mean_days_from_precursor_start": null,
+      "mean_days_to_peak": null
     },
     "weak_supervised_logistic": {
-      "recall": 0.0,
-      "precision": 0.0,
+      "case_level_recall": 0.0,
+      "episode_level_precision": 0.0,
       "f1_score": 0.0,
       "fpr_per_1000_stock_days": 0.0,
-      "note": "Supervised baseline fails to fit: insufficient labeled positive training samples"
+      "note": "Supervised baseline fails to fit: insufficient labeled positive training samples (N=2)"
     }
   },
-  "config_hash": "2d2b31fd8352"
+  "config_hash": "01768157d4d2"
 }

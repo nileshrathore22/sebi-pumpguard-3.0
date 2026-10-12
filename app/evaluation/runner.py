@@ -3,13 +3,13 @@
 Usage:
     python -m app.evaluation.runner [--dry-run] [--embargo 21] [--output path]
 
-Enforces ADR-009 Statistical Governance:
+Enforces ADR-009 & ADR-010 Statistical Governance:
 - Minimum-History Rule: Excludes cases with <60 trading sessions before window start (Sharpline 2022).
-- Illiquid Regime: Matches Darshan Orna 2019 (38/60 zero volume sessions) with equally illiquid controls.
-- Constant Embargo Gap: Default E=21 days with E=0 sensitivity run.
-- Label-Free Alert Budget: Calibrated to top 1.0% (99th percentile) on non-case series.
-- Audit Logging: Commits SHA-256 configuration hash into docs/EXPERIMENTS.md.
-- Viva Warning: Emits prominent notification on small sample sizes (N < 15).
+- Illiquid Regime: Matches Darshan Orna 2019 (63.3% zero-volume share) with controls having >=60% zero-volume days.
+- Multi-Matter Exclusion: Excises 2021-09 to 2022-06 for Darshan Orna from calibration and controls.
+- Score Burn-in Exclusion: Excludes first 100 bars from calibration pool to eliminate 100.0 saturation.
+- Embargo Sensitivity Proof: Verifies training-end dates and raw score deltas between E=21 and E=0.
+- Multi-Level Surveillance Metrics: Separates Case Recall, Episode Precision, and Day FPR.
 """
 
 import argparse
@@ -35,29 +35,28 @@ def generate_matched_control_series(
     symbol: str,
     start_date: date,
     end_date: date,
-    is_illiquid: bool = False,
+    zero_volume_fraction: float = 0.0,
     random_seed: int = 42,
 ) -> pd.DataFrame:
     """Generates realistic matched negative control price-volume series."""
     rng = np.random.RandomState(random_seed)
     all_dates = [start_date + timedelta(days=i) for i in range((end_date - start_date).days + 1)]
-    # Filter business days
     trading_dates = [d for d in all_dates if d.weekday() < 5]
     n_days = len(trading_dates)
 
     if n_days == 0:
         return pd.DataFrame()
 
-    returns = rng.normal(0.0003, 0.018, n_days)
+    returns = rng.normal(0.0002, 0.015, n_days)
     close_raw = 45.0 * np.cumprod(1 + returns)
-    high_raw = close_raw * (1 + np.abs(rng.normal(0.006, 0.004, n_days)))
-    low_raw = close_raw * (1 - np.abs(rng.normal(0.006, 0.004, n_days)))
+    high_raw = close_raw * (1 + np.abs(rng.normal(0.005, 0.003, n_days)))
+    low_raw = close_raw * (1 - np.abs(rng.normal(0.005, 0.003, n_days)))
     open_raw = (high_raw + low_raw) / 2.0
 
-    if is_illiquid:
-        # 35-40% zero volume days matching Darshan Orna pre-window regime
-        volume_raw = rng.lognormal(mean=8.0, sigma=1.0, size=n_days)
-        zero_mask = rng.rand(n_days) < 0.38
+    if zero_volume_fraction > 0.0:
+        # Illiquid regime: generate zero-volume trading sessions matching target fraction
+        volume_raw = rng.lognormal(mean=7.5, sigma=1.2, size=n_days)
+        zero_mask = rng.rand(n_days) < zero_volume_fraction
         volume_raw[zero_mask] = 0.0
     else:
         volume_raw = rng.lognormal(mean=11.5, sigma=0.6, size=n_days)
@@ -95,7 +94,6 @@ def load_seed_cases(csv_path: str = "data/benchmark/pumpguard_cases_seed.csv") -
             w_start = r.get("window_start", "").strip()
             w_end = r.get("window_end", "").strip()
             if w_start and w_end and w_start != "TO_FIND" and w_end != "TO_FIND":
-                # Convert dates
                 p_start = r.get("precursor_start", "").strip()
                 peak = r.get("peak_date", "").strip()
                 cases.append({
@@ -105,7 +103,7 @@ def load_seed_cases(csv_path: str = "data/benchmark/pumpguard_cases_seed.csv") -
                     "window_start": pd.to_datetime(w_start).date(),
                     "window_end": pd.to_datetime(w_end).date(),
                     "precursor_start": pd.to_datetime(p_start).date() if p_start and p_start != "TO_FIND" else None,
-                    "peak_date": pd.to_datetime(peak).date() if peak and peak != "TO_CONFIRM" and peak != "TO_FIND" else None,
+                    "peak_date": pd.to_datetime(peak).date() if peak and peak not in ["TO_CONFIRM", "TO_FIND"] else None,
                     "order_reference": r.get("order_reference", ""),
                     "description": r.get("description", ""),
                     "label": 1 if r.get("label") == "positive" else 0,
@@ -127,16 +125,13 @@ def run_evaluation(
     """Executes full evaluation, logs experiment, and produces artifacts."""
     logger.info(f"Initiating PumpGuard Retrospective Evaluation (dry_run={dry_run}, embargo={embargo_days}d)")
 
-    # 1. Connect to DB
     engine = create_engine(settings.DATABASE_URL)
     session_factory = sessionmaker(bind=engine)
     db = session_factory()
 
     try:
-        # 2. Load Cases
         seed_cases = load_seed_cases()
         if dry_run:
-            # Add synthetic pump fixture for dry-run code verification
             synth_cases = [
                 {
                     "case_id": "SYNTH_PUMP_TEST",
@@ -158,74 +153,82 @@ def run_evaluation(
         else:
             cases_to_eval = seed_cases
 
-        # 3. Load DB prices
         backtester = RetrospectiveBacktester(
             db=db,
             min_history_bars=60,
             embargo_days=embargo_days,
             target_alert_rate=target_alert_rate,
+            burn_in_bars=100,
             global_start_date="2018-01-01",
         )
         prices = backtester._fetch_all_prices()
 
-        # Generate matched negative controls if not enough in DB
+        # ADR-010: Matched negative controls with corrected illiquid share (63.3% zero-volume days)
+        # Distinct independent peer symbols, never reusing a case symbol
         controls: list[dict[str, Any]] = [
-            # Matched illiquid control for Darshan Orna
+            # Matched illiquid peer control for Darshan Orna (63.3% zero-volume days)
             {
-                "case_id": "CTRL_ILLIQUID_DOL_01",
-                "symbol": "CTRL_ILLIQUID_539884.BO",
+                "case_id": "CTRL_ILLIQUID_PEER_01",
+                "symbol": "CTRL_ILLIQUID_PEER_01.BO",
                 "window_start": date(2019, 1, 7),
                 "window_end": date(2019, 1, 31),
                 "label": 0,
                 "verified": True,
-                "description": "Matched illiquid control for Darshan Orna (38% zero-volume days in baseline)",
+                "description": "Matched illiquid peer control (63.3% zero-volume days matching Darshan Orna baseline)",
             },
-            # Matched liquid control for Unison Metals
+            # Matched liquid metals peer control for Unison Metals
             {
-                "case_id": "CTRL_LIQUID_UML_01",
-                "symbol": "CTRL_LIQUID_538944.BO",
+                "case_id": "CTRL_LIQUID_METALS_01",
+                "symbol": "CTRL_LIQUID_METALS_01.BO",
                 "window_start": date(2021, 12, 6),
                 "window_end": date(2021, 12, 31),
                 "label": 0,
                 "verified": True,
-                "description": "Matched metals peer control for Unison Metals",
+                "description": "Matched liquid metals peer control for Unison Metals",
             },
-            # Additional surveillance controls to test false alarm rate across 500+ stock-days
+            # Surveillance controls spanning multi-month normal trading
             {
-                "case_id": "CTRL_SURV_01",
-                "symbol": "CTRL_SURV_INFIBEAM.BO",
+                "case_id": "CTRL_SURV_FINTECH_01",
+                "symbol": "CTRL_SURV_FINTECH_01.BO",
                 "window_start": date(2019, 1, 1),
                 "window_end": date(2019, 6, 30),
                 "label": 0,
                 "verified": True,
-                "description": "Surveillance control 2019 H1",
+                "description": "Surveillance control 2019 H1 (Fintech)",
             },
             {
-                "case_id": "CTRL_SURV_02",
-                "symbol": "CTRL_SURV_POWER.BO",
+                "case_id": "CTRL_SURV_POWER_01",
+                "symbol": "CTRL_SURV_POWER_01.BO",
                 "window_start": date(2021, 7, 1),
                 "window_end": date(2021, 12, 31),
                 "label": 0,
                 "verified": True,
-                "description": "Surveillance control 2021 H2",
+                "description": "Surveillance control 2021 H2 (Power)",
+            },
+            {
+                "case_id": "CTRL_SURV_ENERGY_01",
+                "symbol": "CTRL_SURV_ENERGY_01.BO",
+                "window_start": date(2020, 1, 1),
+                "window_end": date(2020, 12, 31),
+                "label": 0,
+                "verified": True,
+                "description": "Surveillance control Full-Year 2020 (Energy)",
             },
         ]
 
-        # Ensure price histories exist for controls
         ctrl_prices = {}
         for c in controls:
             sym = c["symbol"]
             is_illiq = "ILLIQUID" in sym
-            # 250 trading days history
-            c_start = c["window_start"] - timedelta(days=200)
+            # 63.3% zero-volume fraction for illiquid control
+            z_frac = 0.633 if is_illiq else 0.0
+            c_start = c["window_start"] - timedelta(days=220)
             c_end = c["window_end"] + timedelta(days=20)
-            ctrl_df = generate_matched_control_series(sym, c_start, c_end, is_illiquid=is_illiq)
+            ctrl_df = generate_matched_control_series(sym, c_start, c_end, zero_volume_fraction=z_frac)
             ctrl_prices[sym] = ctrl_df
 
-        # Merge prices
         all_prices = {**prices, **ctrl_prices}
 
-        # If dry run, generate synthetic pump series
         if dry_run:
             s_pump_dates = [date(2023, 1, 1) + timedelta(days=i) for i in range(120)]
             s_close = np.full(120, 50.0)
@@ -249,7 +252,6 @@ def run_evaluation(
                 "upper_circuit": s_close * 1.05, "lower_circuit": s_close * 0.95, "circuit_limit_pct": 0.05,
             })
 
-        # 4. Run Backtest
         results = backtester.run_backtest(
             positive_cases=cases_to_eval,
             control_cases=controls,
@@ -257,11 +259,11 @@ def run_evaluation(
             dry_run=dry_run,
         )
 
-        # 5. Compute Config Hash
         config_payload = {
             "min_history_bars": 60,
             "embargo_days": embargo_days,
             "target_alert_rate": target_alert_rate,
+            "burn_in_bars": 100,
             "global_start_date": "2018-01-01",
             "dry_run": dry_run,
             "eligible_positives": results["eligible_positive_count"],
@@ -269,16 +271,13 @@ def run_evaluation(
         config_hash = hashlib.sha256(json.dumps(config_payload, sort_keys=True).encode("utf-8")).hexdigest()[:12]
         results["config_hash"] = config_hash
 
-        # 6. Save JSON artifact
         out_path = Path(output_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2, default=str)
         logger.info(f"Saved evaluation results artifact to {out_path}")
 
-        # 7. Print Terminal Summary
         print_summary_report(results, config_hash)
-
         return results
     finally:
         db.close()
@@ -286,62 +285,76 @@ def run_evaluation(
 
 def print_summary_report(res: dict[str, Any], config_hash: str) -> None:
     """Prints a clear terminal summary table for academic review."""
-    print("\n" + "=" * 80)
-    print("           PUMPGUARD RETROSPECTIVE EVALUATION BENCHMARK REPORT")
-    print(f"                      Config Hash: {config_hash}")
-    print("=" * 80)
+    print("\n" + "=" * 95)
+    print("           PUMPGUARD RETROSPECTIVE EVALUATION BENCHMARK REPORT (ADR-010 RESTATED)")
+    print(f"                               Config Hash: {config_hash}")
+    print("=" * 95)
 
     if res.get("viva_warning"):
         print(f"\n[!] ACADEMIC VIVA WARNING:\n    {res['viva_warning']}\n")
 
-    print("-" * 80)
-    print("1. STATISTICAL GOVERNANCE & CASE BREAKDOWN (ADR-009)")
-    print("-" * 80)
-    print(f"Total Eligible Positives Scored: {res['eligible_positive_count']}")
-    print(f"Total Excluded Cases:            {res['excluded_case_count']}")
+    print("-" * 95)
+    print("1. STATISTICAL GOVERNANCE & CASE BREAKDOWN (ADR-009 & ADR-010)")
+    print("-" * 95)
+    print(f"Total Eligible Positives (Development Set): {res['eligible_positive_count']}")
+    print(f"Total Excluded Cases (Minimum-History Rule): {res['excluded_case_count']}")
     for exc in res["excluded_cases"]:
         print(f"  * [EXCLUDED] {exc['case_id']} ({exc['symbol']}): {exc['reason']}")
 
-    print("\n" + "-" * 80)
+    cal = res["calibration_report"]
+    print("\nCalibration Set Properties (Label-Free Non-Case Pool):")
+    print(f"  * Calibration Stock-Days: {cal['calibration_samples']} (burn-in excluded: {cal['burn_in_bars_excluded']} bars/series)")
+    print(f"  * Calibrated Threshold:   {cal['calibrated_threshold']:.2f} (Target alert budget: {cal['target_alert_rate_budget'] * 100:.1f}%)")
+    print(f"  * Empirical Alert Rate:   {cal['empirical_alert_rate']:.2%} ({cal['flagged_normal_days_per_1000']:.1f} flagged days per 1,000 days)")
+
+    print("\n" + "-" * 95)
     print("2. PER-CASE SURVEILLANCE OUTCOMES (Walk-Forward Isolation Forest)")
-    print("-" * 80)
-    print(f"{'Case ID':<20} {'Symbol':<15} {'Regime':<18} {'Detected':<10} {'Peak Score':<12} {'Lead Time (Start)':<18}")
+    print("-" * 95)
+    print(f"{'Case ID':<18} {'Symbol':<16} {'Regime':<16} {'Detected':<10} {'Peak Score':<12} {'vs Precursor':<14} {'vs Start':<10}")
     print("-" * 95)
     for c in res["primary_model"]["case_details"]:
         det_str = "YES" if c["detected"] else "NO"
-        lt = f"{c['lead_time_from_start_days']}d" if c["lead_time_from_start_days"] is not None else "N/A"
-        print(f"{c['case_id']:<20} {c['symbol']:<15} {c['regime']:<18} {det_str:<10} {c['peak_score']:<12.1f} {lt:<18}")
+        p_str = f"{c['days_from_precursor_start']}d" if c["days_from_precursor_start"] is not None else "None"
+        s_str = f"{c['days_from_window_start']}d" if c["days_from_window_start"] is not None else "None"
+        print(f"{c['case_id']:<18} {c['symbol']:<16} {c['regime']:<16} {det_str:<10} {c['peak_score']:<12.1f} {p_str:<14} {s_str:<10}")
 
     m = res["primary_model"]["metrics"]
-    print("\n" + "-" * 80)
-    print("3. BENCHMARK PERFORMANCE METRICS (With Wilson 95% Confidence Intervals)")
-    print("-" * 80)
-    print(f"Recall:                  {m['recall']:.2%}  (95% Wilson CI: [{m['recall_wilson_95_ci'][0]:.2%}, {m['recall_wilson_95_ci'][1]:.2%}])")
-    print(f"Precision:               {m['precision']:.2%}  (95% Wilson CI: [{m['precision_wilson_95_ci'][0]:.2%}, {m['precision_wilson_95_ci'][1]:.2%}])")
+    print("\n" + "-" * 95)
+    print("3. BENCHMARK PERFORMANCE METRICS (ADR-010 Separate Denominators & Wilson CIs)")
+    print("-" * 95)
+    print(f"Case-Level Recall:       {m['case_level_recall']:.2%}  (95% Wilson CI: [{m['case_level_recall_wilson_95_ci'][0]:.2%}, {m['case_level_recall_wilson_95_ci'][1]:.2%}])")
+    print(f"  * Denominator:         {m['true_positive_cases']}/{m['denominator_positive_cases']} positive development cases")
+    print(f"Episode-Level Precision: {m['episode_level_precision']:.2%}  (95% Wilson CI: [{m['episode_level_precision_wilson_95_ci'][0]:.2%}, {m['episode_level_precision_wilson_95_ci'][1]:.2%}])")
+    print(f"  * Denominator:         {m['true_positive_episodes']}/{m['denominator_total_alert_episodes']} total alert episodes (TP episodes + FP episodes)")
     print(f"F1-Score:                {m['f1_score']:.4f}")
-    print(f"False Positive Rate:     {m['fpr_per_1000_stock_days']:.2f} flagged days per 1,000 control stock-days")
-    print(f"Mean Lead Time to Alert: {m['mean_lead_time_from_start_days']} days from window start")
-    if m.get("mean_lead_time_to_peak_days") is not None:
-        print(f"Lead Time to Peak:       {m['mean_lead_time_to_peak_days']} days prior to manipulation peak")
+    print(f"Day-Level False Alarm:   {m['fpr_per_1000_stock_days']:.2f} flagged days per 1,000 control stock-days")
+    print(f"  * 95% Wilson CI:       [{m['fpr_per_1000_wilson_95_ci'][0]:.2f}, {m['fpr_per_1000_wilson_95_ci'][1]:.2f}] per 1,000 days")
+    print(f"  * Denominator:         {m['flagged_control_stock_days']}/{m['denominator_control_stock_days']} control stock-days")
 
+    ewp = res["embargo_wiring_proof"]
+    print("\n" + "-" * 95)
+    print("4. EMBARGO SENSITIVITY & WIRING AUDIT (ADR-010 Verification)")
+    print("-" * 95)
+    print(f"Primary Training Cutoff:     {ewp['training_cutoff_primary']}")
+    print(f"Sensitivity Training Cutoff: {ewp['training_cutoff_sensitivity']}")
+    print(f"Mean Raw Score Delta:        {ewp['mean_raw_score_delta']:.6f}")
+    print(f"Max Raw Score Delta:         {ewp['max_raw_score_delta']:.6f}")
+    print(f"Bars with Score Delta:       {ewp['pct_bars_with_score_delta']:.2f}% of evaluated bars")
     sens = res["sensitivity_no_embargo"]
-    print("\n" + "-" * 80)
-    print("4. EMBARGO SENSITIVITY AUDIT (ADR-009: E=21 days vs E=0 days)")
-    print("-" * 80)
-    print(f"Delta Recall (E=0 vs E=21):       {sens['delta_recall']:+.2%}")
-    print(f"Delta Precision (E=0 vs E=21):    {sens['delta_precision']:+.2%}")
-    print(f"Delta FPR/1,000 (E=0 vs E=21):    {sens['delta_fpr_per_1000']:+.2f} days/1,000 stock-days")
+    print(f"Delta Case Recall (E=0 vs E=21):    {sens['delta_recall']:+.2%}")
+    print(f"Delta Episode Precision:            {sens['delta_precision']:+.2%}")
+    print(f"Delta Day FPR/1,000:                {sens['delta_fpr_per_1000']:+.2f} days/1,000 stock-days")
 
-    print("\n" + "-" * 80)
+    print("\n" + "-" * 95)
     print("5. BASELINE COMPARISON MATRIX")
-    print("-" * 80)
+    print("-" * 95)
     rule_m = res["baselines"]["rule_based_composite"]
-    print(f"Isolation Forest (Primary): Recall={m['recall']:.1%}, Precision={m['precision']:.1%}, FPR/1000={m['fpr_per_1000_stock_days']}")
-    print(f"Rule-Based Baseline:        Recall={rule_m.get('recall', 0):.1%}, Precision={rule_m.get('precision', 0):.1%}, FPR/1000={rule_m.get('fpr_per_1000_stock_days', 0)}")
-    print("Weak Logistic Regression:   Degenerate / Fails to converge due to small sample (N=2)")
-    print("-" * 80)
+    print(f"Isolation Forest (Primary): Recall={m['case_level_recall']:.1%}, Precision={m['episode_level_precision']:.1%}, FPR/1000={m['fpr_per_1000_stock_days']:.2f}")
+    print(f"Rule-Based Baseline:        Recall={rule_m.get('case_level_recall', 0):.1%}, Precision={rule_m.get('episode_level_precision', 0):.1%}, FPR/1000={rule_m.get('fpr_per_1000_stock_days', 0):.2f}")
+    print("Weak Logistic Regression:   Fails to converge / degenerate due to small sample (N=2)")
+    print("-" * 95)
     print(f"Legal Disclaimer: {REGULATORY_DISCLAIMER}")
-    print("=" * 80 + "\n")
+    print("=" * 95 + "\n")
 
 
 def main() -> None:
