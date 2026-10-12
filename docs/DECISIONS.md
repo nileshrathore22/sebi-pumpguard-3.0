@@ -92,3 +92,33 @@ This document records the architectural, statistical, and engineering decisions 
   - Warm-up periods remain `NaN` and are never backfilled (`bfill`).
   - No global or full-series scalers; all normalizations are strictly trailing.
 - **Viva Defense**: Pre-registration of quantitative metrics eliminates researcher degrees of freedom and guarantees defensibility.
+
+---
+
+## ADR-009: Pre-Evaluation Benchmark Protocol & Statistical Governance (Frozen 2026-10-13)
+- **Context**: Evaluating ML models on a small set of historical enforcement cases with differing liquidity profiles, listing ages, and missing data risks serious selection bias and misleading detection rates.
+- **Decisions Frozen Before Scoring Any Cases**:
+  1. **Liquidity Policy & Matched Illiquid Controls (Darshan Orna 2019)**:
+     - In `SEBI-DOL-2019`, 38 of 60 pre-window sessions had zero volume. This reflects an illiquid regime rather than pure accumulation. After a silent stretch, any incoming trade appears as an extreme volume surge.
+     - Policy chosen: **Retain as an explicit "illiquid-regime" case**.
+     - Statistical control constraint: Matched negative controls for this case **must include equally illiquid stocks** ($\ge 30\%$ zero-volume sessions in their pre-window baseline). Reporting high detection on `DOL-2019` without demonstrating low false alarms on illiquid controls is invalid.
+  2. **Minimum-History Rule**:
+     - Rule: **No stock-day may be scored unless the security has at least $N = 60$ valid historical trading sessions prior to the scoring date**.
+     - Application: `SEBI-SHARPLINE-2022` listed on 2021-09-07 but first traded on 2022-03-15 (averaging 115 shares/day prior). Patch 1 started on 2022-04-12, only ~20 sessions after initial trading.
+     - Under $N = 60$, Patch 1 is completely unscoreable, and Patch 2 only partially scoreable.
+     - Classification: `SEBI-SHARPLINE-2022` is formally **EXCLUDED from primary evaluation metrics** (or retained solely as an exploratory secondary case). The minimum-history threshold $N$ will strictly not be adjusted downward to force Sharpline to pass.
+  3. **Global Fixed Data Start Date**:
+     - All equities in the evaluation universe are fetched from a single global calendar date (`2018-01-01`), rather than relative offsets ("window start minus $K$ days").
+     - Rationale: Relative offsets cause the monthly refit calendar to depend on the case window, leaking label timing into model training boundaries.
+  4. **Constant Embargo Length & Sensitivity Analysis**:
+     - The training embargo is fixed at a constant $E = 21$ trading sessions relative to each scoring date $D$ (training on $t \le D - 21$), independent of any case window.
+     - A sensitivity run with no embargo ($E = 0$) is pre-registered and must be reported alongside $E = 21$.
+  5. **Frozen Alert-Rate Budget & Calibration Set**:
+     - The operational alert budget is frozen at **1.0% (99th percentile)**.
+     - The threshold is calibrated label-free exclusively on pooled non-case historical series (`label == 'negative'` or historical periods outside any case), with **all known case windows strictly excluded** from calibration.
+  6. **Synthetic Isolation**:
+     - Synthetic test results (e.g. `SYNTH_` scoring $\ge 90$) verify software code correctness only.
+     - Synthetic cases are strictly excluded from all reported precision, recall, lead time, and FPR benchmark tables.
+  7. **Audit Logging**:
+     - Every backtest execution must be recorded in `docs/EXPERIMENTS.md` with an SHA-256 hash of its configuration parameters, git commit, and execution timestamp.
+- **Viva Defense**: Freezing statistical policies prior to case scoring prevents p-hacking, hindsight bias, and post-hoc rationalization.
