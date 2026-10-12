@@ -23,17 +23,28 @@ def test_reconcile_darshan_orna_sebi_order_prices():
     row_07 = df[df["date"] == date(2019, 1, 7)]
     assert not row_07.empty, "Date 2019-01-07 must exist in Darshan Orna history"
     yf_close_07 = row_07.iloc[0]["close_raw"]
+    yf_vol_07 = row_07.iloc[0]["volume_raw"]
     # 20.10 * 5.0 == 100.50
-    reconciled_07 = round(yf_close_07 * 5.0, 2)
-    assert abs(reconciled_07 - 100.50) < 0.2, f"Reconciled 2019-01-07 close {reconciled_07} does not match SEBI order 100.50"
+    reconciled_close_07 = round(yf_close_07 * 5.0, 2)
+    assert abs(reconciled_close_07 - 100.50) < 0.2, f"Reconciled 2019-01-07 close {reconciled_close_07} does not match SEBI order 100.50"
+    # Volume check against Table 24 of SEBI Order: 582,053 shares traded
+    reconciled_vol_07 = round(yf_vol_07 / 5.0)
+    assert abs(reconciled_vol_07 - 582053) < 10, f"Reconciled 2019-01-07 volume {reconciled_vol_07} does not match SEBI Table 24 (582,053)"
 
     # 2019-01-31 check
     row_31 = df[df["date"] == date(2019, 1, 31)]
     assert not row_31.empty, "Date 2019-01-31 must exist in Darshan Orna history"
     yf_close_31 = row_31.iloc[0]["close_raw"]
     # 22.32 * 5.0 == 111.60
-    reconciled_31 = round(yf_close_31 * 5.0, 2)
-    assert abs(reconciled_31 - 111.60) < 0.2, f"Reconciled 2019-01-31 close {reconciled_31} does not match SEBI order 111.60"
+    reconciled_close_31 = round(yf_close_31 * 5.0, 2)
+    assert abs(reconciled_close_31 - 111.60) < 0.2, f"Reconciled 2019-01-31 close {reconciled_close_31} does not match SEBI order 111.60"
+
+    # 2019-01-08 check against Table 24 of SEBI Order: 413,479 shares traded
+    row_08 = df[df["date"] == date(2019, 1, 8)]
+    assert not row_08.empty
+    yf_vol_08 = row_08.iloc[0]["volume_raw"]
+    reconciled_vol_08 = round(yf_vol_08 / 5.0)
+    assert abs(reconciled_vol_08 - 413479) < 10, f"Reconciled 2019-01-08 volume {reconciled_vol_08} does not match SEBI Table 24 (413,479)"
 
 
 def test_reconcile_unison_metals_sebi_order_prices():

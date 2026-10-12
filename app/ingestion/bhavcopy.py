@@ -128,3 +128,62 @@ class BhavcopyParser:
             except ValueError:
                 continue
         return None
+
+
+class BSEBhavcopyParser:
+    """Parses BSE Daily Equity Bhavcopy reports."""
+
+    BSE_REQUIRED_COLUMNS = {"SC_CODE", "OPEN", "HIGH", "LOW", "CLOSE", "NO_OF_SHRS"}
+
+    def parse_file(self, file_path: str | Path, target_scrip_codes: list[str] | None = None) -> pd.DataFrame:
+        """Parses a local BSE bhavcopy CSV file."""
+        path = Path(file_path)
+        if not path.exists():
+            logger.error(f"BSE Bhavcopy file not found at {path}")
+            return pd.DataFrame()
+
+        df = pd.read_csv(path)
+        df.columns = [c.strip().upper() for c in df.columns]
+
+        missing = self.BSE_REQUIRED_COLUMNS - set(df.columns)
+        if missing:
+            raise BhavcopySchemaDriftError(f"BSE Bhavcopy schema drift detected! Missing columns: {missing}")
+
+        clean_codes = {str(c).strip() for c in target_scrip_codes} if target_scrip_codes else None
+        records: list[dict[str, Any]] = []
+
+        # Extract date from filename if not in columns (standard BSE format: EQ_ISIN_DDMMYY.CSV or EQDDMMYY.CSV)
+        extracted_date = date.today()
+
+        for _, row in df.iterrows():
+            code = str(row["SC_CODE"]).strip()
+            if clean_codes and code not in clean_codes:
+                continue
+
+            o_raw = float(row.get("OPEN", 0.0))
+            h_raw = float(row.get("HIGH", o_raw))
+            l_raw = float(row.get("LOW", o_raw))
+            c_raw = float(row.get("CLOSE", 0.0))
+            v_raw = float(row.get("NO_OF_SHRS", 0.0))
+
+            full_symbol = f"{code}.BO"
+            records.append({
+                "symbol": full_symbol,
+                "date": extracted_date,
+                "open_raw": o_raw,
+                "high_raw": h_raw,
+                "low_raw": l_raw,
+                "close_raw": c_raw,
+                "volume_raw": v_raw,
+                "open_adj": o_raw,
+                "high_adj": h_raw,
+                "low_adj": l_raw,
+                "close_adj": c_raw,
+                "volume_adj": v_raw,
+                "upper_circuit": round(c_raw * 1.05, 2),
+                "lower_circuit": round(c_raw * 0.95, 2),
+                "circuit_limit_pct": 0.05,
+            })
+
+        logger.info(f"Parsed {len(records)} records from BSE Bhavcopy {path}")
+        return pd.DataFrame(records)

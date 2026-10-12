@@ -45,6 +45,22 @@ class Stock(Base):
     cases: Mapped[list["SEBICase"]] = relationship("SEBICase", back_populates="stock")
     scores: Mapped[list["AnomalyScore"]] = relationship("AnomalyScore", back_populates="stock")
     alerts: Mapped[list["Alert"]] = relationship("Alert", back_populates="stock")
+    corporate_actions: Mapped[list["CorporateAction"]] = relationship("CorporateAction", back_populates="stock")
+
+
+class CorporateAction(Base):
+    """Tracks historical stock splits, bonuses, and adjustment factors."""
+
+    __tablename__ = "corporate_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(30), ForeignKey("stocks.symbol", ondelete="CASCADE"), nullable=False)
+    ex_date: Mapped[date] = mapped_column(Date, nullable=False)
+    action_type: Mapped[str] = mapped_column(String(50), nullable=False)  # 'split', 'bonus', 'consolidation'
+    ratio: Mapped[float] = mapped_column(Float, nullable=False)  # Multiplier factor (e.g. 5.0 for 5:1 bonus/split)
+    notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    stock: Mapped["Stock"] = relationship("Stock", back_populates="corporate_actions")
 
 
 class PriceHistory(Base):

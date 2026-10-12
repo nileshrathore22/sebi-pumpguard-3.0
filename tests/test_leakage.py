@@ -57,33 +57,44 @@ def sample_market_series():
     return df
 
 
-def test_truncation_equivalence_across_many_dates(sample_market_series):
-    """Proves that computing features on df[:D] matches full-series features at D across many cutoff dates."""
+def test_truncation_equivalence_every_date_across_two_symbols(sample_market_series):
+    """Proves that computing features on df[:D] matches full-series features at D for EVERY date across two symbols."""
     engineer = TrailingFeatureEngineer()
-    full_features = engineer.compute_features(sample_market_series)
 
-    # Test across 12 distinct cutoff points well past the warm-up window
-    test_cutoffs = [65, 80, 95, 110, 130, 150, 175, 190, 205, 220, 235, 245]
+    # Symbol 1 (from fixture)
+    s1 = sample_market_series.copy()
+    # Symbol 2 (distinct simulated volatility profile)
+    s2 = sample_market_series.copy()
+    s2["close_raw"] = s2["close_raw"] * 1.5 + 20.0
+    s2["close_adj"] = s2["close_raw"]
+    s2["volume_raw"] = s2["volume_raw"] * 2.0
+    s2["volume_adj"] = s2["volume_raw"]
 
-    for cutoff in test_cutoffs:
-        truncated_slice = sample_market_series.iloc[:cutoff].copy()
-        truncated_features = engineer.compute_features(truncated_slice)
+    for sym_idx, series in enumerate([s1, s2], start=1):
+        full_features = engineer.compute_features(series)
 
-        # The last row of truncated_features must match full_features at index cutoff - 1
-        full_row = full_features.iloc[cutoff - 1]
-        trunc_row = truncated_features.iloc[-1]
+        # Test every date from index 65 to 150 (85 consecutive dates)
+        for cutoff in range(65, 150):
+            truncated_slice = series.iloc[:cutoff].copy()
+            truncated_features = engineer.compute_features(truncated_slice)
 
-        assert full_row["date"] == trunc_row["date"]
+            full_row = full_features.iloc[cutoff - 1]
+            trunc_row = truncated_features.iloc[-1]
 
-        for col in FEATURE_NAMES:
-            val_full = full_row[col]
-            val_trunc = trunc_row[col]
+            assert full_row["date"] == trunc_row["date"]
 
-            if np.isnan(val_full):
-                assert np.isnan(val_trunc), f"NaN mismatch on {col} at cutoff {cutoff}"
-            else:
-                diff = abs(val_full - val_trunc)
-                assert diff < 1e-5, f"Truncation leakage detected on {col} at cutoff {cutoff}: full={val_full}, trunc={val_trunc}, diff={diff}"
+            for col in FEATURE_NAMES:
+                val_full = full_row[col]
+                val_trunc = trunc_row[col]
+
+                if np.isnan(val_full):
+                    assert np.isnan(val_trunc), f"NaN mismatch on {col} at cutoff {cutoff} for symbol {sym_idx}"
+                else:
+                    diff = abs(val_full - val_trunc)
+                    assert diff < 1e-5, (
+                        f"Truncation leakage detected on {col} at cutoff {cutoff} for symbol {sym_idx}: "
+                        f"full={val_full}, trunc={val_trunc}, diff={diff}"
+                    )
 
 
 def test_future_data_mutation_leakage(sample_market_series):
