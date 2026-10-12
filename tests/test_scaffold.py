@@ -59,7 +59,8 @@ def test_universe_yaml_structure():
     assert len(data["symbols"]) >= 20
     first_symbol = data["symbols"][0]
     assert "symbol" in first_symbol
-    assert first_symbol["symbol"].endswith(".NS")
+    assert first_symbol["symbol"].endswith(".NS") or first_symbol["symbol"].endswith(".BO")
+    assert "exchange" in first_symbol
 
 
 def test_cases_template_csv_structure():

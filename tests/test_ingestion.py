@@ -110,6 +110,36 @@ def test_idempotent_price_ingestion(test_db):
     assert updated_row.close_raw == 32.8
 
 
+def test_postgres_idempotent_ingestion():
+    """Verify that PostgreSQL native ON CONFLICT DO UPDATE runs without error in CI."""
+    import os
+    db_url = os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL")
+    if not db_url or not db_url.startswith("postgresql"):
+        pytest.skip("PostgreSQL service container required (runs in GitHub Actions CI)")
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    pg_engine = create_engine(db_url)
+    Base.metadata.create_all(pg_engine)
+    session = sessionmaker(bind=pg_engine)()
+    try:
+        loader = MarketDataLoader(session)
+        sample = pd.DataFrame([{
+            "symbol": "CI_TEST.NS",
+            "date": date(2024, 1, 1),
+            "open_raw": 100.0, "high_raw": 105.0, "low_raw": 98.0, "close_raw": 102.0, "volume_raw": 50000.0,
+            "open_adj": 100.0, "high_adj": 105.0, "low_adj": 98.0, "close_adj": 102.0, "volume_adj": 50000.0,
+            "upper_circuit": 110.0, "lower_circuit": 90.0, "circuit_limit_pct": 0.05,
+        }])
+        loader.load_price_records(sample)
+        # Re-run same batch
+        loader.load_price_records(sample)
+        rows = session.execute(select(PriceHistory).where(PriceHistory.symbol == "CI_TEST.NS")).scalars().all()
+        assert len(rows) == 1
+    finally:
+        session.close()
+
+
 def test_bhavcopy_parser_offline():
     """Verify Bhavcopy parser handles offline sample file without network requests."""
     parser = BhavcopyParser()
@@ -129,6 +159,19 @@ def test_bhavcopy_parser_offline():
     assert row["close_adj"] == 37.90
     assert row["volume_raw"] == 12450000.0
     assert row["upper_circuit"] > row["close_raw"]
+
+
+def test_bhavcopy_schema_drift_detection():
+    """Verify Bhavcopy parser detects schema drift and raises BhavcopySchemaDriftError on mutated columns."""
+    from app.ingestion.bhavcopy import BhavcopySchemaDriftError
+
+    parser = BhavcopyParser()
+    # Mutated corrupt columns missing required price fields
+    corrupt_columns = ["RANDOM_COL_1", "RANDOM_COL_2", "SOME_OTHER_COL"]
+    with pytest.raises(BhavcopySchemaDriftError) as exc_info:
+        parser.validate_schema(corrupt_columns)
+
+    assert "schema drift detected" in str(exc_info.value).lower()
 
 
 def test_benchmark_loader_rejection_and_dry_run():

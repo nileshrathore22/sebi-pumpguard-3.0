@@ -71,3 +71,24 @@ This document records the architectural, statistical, and engineering decisions 
   - We implement a minimum-liquidity filter and log-transformed volume to prevent division-by-zero or infinite z-scores on illiquid trading sessions.
   - We explicitly track upper/lower circuit-limit freezes as first-class domain features.
 - **Viva Defense**: Direct domain adaptation for the realities of Indian equity market microstructure.
+
+---
+
+## ADR-008: Frozen Trailing Feature Formulations & Anti-Leakage Design (Pre-Specified 2026-10-13)
+- **Context**: Tuning feature definitions or window parameters after inspecting SEBI enforcement case dates constitutes *meta-data leakage* (overfitting surveillance heuristics to known historical investigations).
+- **Decision**:
+  - We freeze the following 11 strictly trailing features calculated using `shift(1)` before any rolling operations:
+    1. **Log-Volume Z-Score (20d)**: $z_{vol,20} = \frac{\log(1 + V_t) - \mu(\log(1 + V_{t-20:t-1}))}{\sigma(\log(1 + V_{t-20:t-1})) + \epsilon}$
+    2. **Log-Volume Z-Score (60d)**: $z_{vol,60} = \frac{\log(1 + V_t) - \mu(\log(1 + V_{t-60:t-1}))}{\sigma(\log(1 + V_{t-60:t-1})) + \epsilon}$
+    3. **1-Day Split-Adjusted Return**: $r_{1d} = \frac{P_{adj, t} - P_{adj, t-1}}{P_{adj, t-1}}$
+    4. **3-Day Cumulative Return**: $r_{3d} = \frac{P_{adj, t} - P_{adj, t-3}}{P_{adj, t-3}}$
+    5. **5-Day Cumulative Return**: $r_{5d} = \frac{P_{adj, t} - P_{adj, t-5}}{P_{adj, t-5}}$
+    6. **Price Acceleration (2nd Difference)**: $a_t = r_{1d, t} - r_{1d, t-1}$
+    7. **Volume-Price Divergence Ratio**: $D_{vp} = \frac{\max(z_{vol,20}, 0)}{\max(|r_{1d}|, 0.001)}$
+    8. **Volatility Expansion (30d)**: Ratio of current true range to 30-day trailing mean true range: $VE_{30} = \frac{TR_t}{\mu(TR_{t-30:t-1}) + \epsilon}$ where $TR_t = \max(H_t - L_t, |H_t - C_{t-1}|, |L_t - C_{t-1}|)$.
+    9. **Circuit-Limit Proxy (Upper)**: Binary flag if raw daily return is near standard Indian circuit bands: $\mathbb{I}(r_{raw, t} \ge 0.048 \text{ or } r_{raw, t} \ge 0.098 \text{ or } r_{raw, t} \ge 0.198)$.
+    10. **Turnover Ratio (60d)**: Turnover $T_t = P_t \times V_t$ relative to trailing 60-day median: $\frac{T_t}{\text{median}(T_{t-60:t-1}) + \epsilon}$.
+    11. **Consecutive Up-Days**: Running count of consecutive sessions where $C_t > C_{t-1}$.
+  - Warm-up periods remain `NaN` and are never backfilled (`bfill`).
+  - No global or full-series scalers; all normalizations are strictly trailing.
+- **Viva Defense**: Pre-registration of quantitative metrics eliminates researcher degrees of freedom and guarantees defensibility.

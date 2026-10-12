@@ -1,4 +1,4 @@
-"""NSE Bhavcopy parser and fallback data source handler with post-2024 format support."""
+"""NSE Bhavcopy parser and fallback data source handler with post-2024 format support and schema drift detection."""
 
 from datetime import date, datetime
 from pathlib import Path
@@ -8,7 +8,6 @@ import pandas as pd
 
 from app.core.logging import logger
 
-# Browser-like headers required to bypass NSE request blocking
 NSE_BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -16,53 +15,69 @@ NSE_BROWSER_HEADERS = {
     "Referer": "https://www.nseindia.com/",
 }
 
+# Essential column sets for schema drift detection
+LEGACY_REQUIRED_COLUMNS = {"SYMBOL", "SERIES", "OPEN", "HIGH", "LOW", "CLOSE", "TOTTRDQTY", "TIMESTAMP"}
+UNIFIED_2024_REQUIRED_COLUMNS = {"TCKRSYMB", "SCTYSRS", "OPNPRIC", "HGHPRIC", "LWPRIC", "CLSPRIC", "TTLTRADGVOL", "TRADDT"}
+
+
+class BhavcopySchemaDriftError(ValueError):
+    """Raised when NSE alters its Bhavcopy format, invalidating column mappings."""
+    pass
+
 
 class BhavcopyParser:
     """Parses NSE Daily Bhavcopy reports (supporting legacy and post-mid-2024 schemas)."""
 
-    def parse_file(self, file_path: str | Path, target_symbols: list[str] | None = None) -> pd.DataFrame:
-        """Parses a local NSE bhavcopy CSV file into standardized PriceHistory records.
+    def validate_schema(self, columns: list[str]) -> str:
+        """Validates columns against known NSE schemas. Returns schema type or raises BhavcopySchemaDriftError."""
+        upper_cols = {c.strip().upper() for c in columns}
+        if LEGACY_REQUIRED_COLUMNS.issubset(upper_cols):
+            return "legacy"
+        if UNIFIED_2024_REQUIRED_COLUMNS.issubset(upper_cols):
+            return "unified_2024"
+        missing_legacy = LEGACY_REQUIRED_COLUMNS - upper_cols
+        missing_unified = UNIFIED_2024_REQUIRED_COLUMNS - upper_cols
+        raise BhavcopySchemaDriftError(
+            f"NSE Bhavcopy schema drift detected! Neither legacy nor 2024 format matched. "
+            f"Missing from legacy: {missing_legacy}; Missing from 2024 unified: {missing_unified}"
+        )
 
-        target_symbols: list of symbols (with or without .NS). If None, parses all equity rows.
-        """
+    def parse_file(self, file_path: str | Path, target_symbols: list[str] | None = None) -> pd.DataFrame:
+        """Parses a local NSE bhavcopy CSV file into standardized PriceHistory records."""
         path = Path(file_path)
         if not path.exists():
             logger.error(f"Bhavcopy file not found at {path}")
             return pd.DataFrame()
 
         df = pd.read_csv(path)
-        # Normalize column names: uppercase and strip whitespace
         df.columns = [c.strip().upper() for c in df.columns]
 
-        # Standardize target symbol list
+        schema_type = self.validate_schema(list(df.columns))
+        logger.info(f"Detected Bhavcopy schema: {schema_type}")
+
         clean_targets = None
         if target_symbols:
-            clean_targets = {s.replace(".NS", "").upper() for s in target_symbols}
+            clean_targets = {s.replace(".NS", "").replace(".BO", "").upper() for s in target_symbols}
 
         records: list[dict[str, Any]] = []
 
-        # Identify schema type
-        # New post-2024 NSE PR format: 'TckrSymb' or 'SYMBOL', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'TtlTradgVol'
-        # Legacy Bhavcopy: 'SYMBOL', 'SERIES', 'OPEN', 'HIGH', 'LOW', 'CLOSE', 'TOTTRDQTY', 'TIMESTAMP'
-
-        symbol_col = "SYMBOL" if "SYMBOL" in df.columns else ("TCKRSYMB" if "TCKRSYMB" in df.columns else None)
-        open_col = "OPEN" if "OPEN" in df.columns else ("OPNPRIC" if "OPNPRIC" in df.columns else "OPEN_PRICE")
-        high_col = "HIGH" if "HIGH" in df.columns else ("HGHPRIC" if "HGHPRIC" in df.columns else "HIGH_PRICE")
-        low_col = "LOW" if "LOW" in df.columns else ("LWPRIC" if "LWPRIC" in df.columns else "LOW_PRICE")
-        close_col = "CLOSE" if "CLOSE" in df.columns else ("CLSPRIC" if "CLSPRIC" in df.columns else "CLOSE_PRICE")
-        vol_col = "TOTTRDQTY" if "TOTTRDQTY" in df.columns else ("TTLTRADGVOL" if "TTLTRADGVOL" in df.columns else "TTL_TRD_QNTY")
-        series_col = "SERIES" if "SERIES" in df.columns else ("SCTYSRS" if "SCTYSRS" in df.columns else None)
-        date_col = "TIMESTAMP" if "TIMESTAMP" in df.columns else ("TRADEDT" if "TRADEDT" in df.columns else "DATE")
-
-        if not symbol_col or not close_col:
-            logger.error(f"Unrecognized Bhavcopy format in file {path}")
-            return pd.DataFrame()
+        if schema_type == "legacy":
+            symbol_col = "SYMBOL"
+            series_col = "SERIES"
+            open_col, high_col, low_col, close_col = "OPEN", "HIGH", "LOW", "CLOSE"
+            vol_col = "TOTTRDQTY"
+            date_col = "TIMESTAMP"
+        else:
+            symbol_col = "TCKRSYMB"
+            series_col = "SCTYSRS"
+            open_col, high_col, low_col, close_col = "OPNPRIC", "HGHPRIC", "LWPRIC", "CLSPRIC"
+            vol_col = "TTLTRADGVOL"
+            date_col = "TRADDT"
 
         for _, row in df.iterrows():
             sym = str(row[symbol_col]).strip().upper()
 
-            # Filter for standard equity series (EQ / BE / SM)
-            if series_col and series_col in row:
+            if series_col in row:
                 series = str(row[series_col]).strip().upper()
                 if series not in ("EQ", "BE", "SM", "ST"):
                     continue
@@ -91,7 +106,6 @@ class BhavcopyParser:
                 "low_raw": l_raw,
                 "close_raw": c_raw,
                 "volume_raw": v_raw,
-                # In daily bhavcopy snapshots, adjusted prices match raw until corporate action re-weighting
                 "open_adj": o_raw,
                 "high_adj": h_raw,
                 "low_adj": l_raw,

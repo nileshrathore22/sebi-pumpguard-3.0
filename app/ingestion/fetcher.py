@@ -31,8 +31,11 @@ class MarketDataFetcher:
         - open_adj, high_adj, low_adj, close_adj, volume_adj
         - upper_circuit, lower_circuit, circuit_limit_pct
         """
-        # Ensure NSE suffix
-        ticker_symbol = symbol if symbol.endswith(".NS") else f"{symbol}.NS"
+        # Support both NSE (.NS) and BSE (.BO) tickers
+        if symbol.endswith(".BO") or symbol.endswith(".NS"):
+            ticker_symbol = symbol
+        else:
+            ticker_symbol = f"{symbol}.NS"
 
         start_str = start_date.isoformat() if isinstance(start_date, date) else str(start_date)
         end_str = end_date.isoformat() if isinstance(end_date, date) else (str(end_date) if end_date else None)
