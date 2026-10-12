@@ -79,11 +79,25 @@ def test_cases_template_csv_structure():
             "label",
             "verified",
             "split",
+            "source",
         }
         assert required_cols.issubset(set(reader.fieldnames or []))
         rows = list(reader)
         assert len(rows) > 0
-        # By default, template cases must NOT be marked verified=true
         for row in rows:
-            if not row["case_id"].startswith("SYNTH_"):
-                assert row["verified"].lower() == "false", f"Row {row['case_id']} must have verified=false"
+            assert row["verified"].lower() == "false", f"Row {row['case_id']} must have verified=false"
+            assert row["source"] == "sebi_official"
+
+
+def test_synthetic_cases_csv_structure():
+    """Verify that data/benchmark/synthetic_cases.csv is separate, source=synthetic, and verified=false."""
+    synth_path = Path("data/benchmark/synthetic_cases.csv")
+    assert synth_path.exists(), "synthetic_cases.csv must exist"
+    with open(synth_path, encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        rows = list(reader)
+        assert len(rows) > 0
+        for row in rows:
+            assert row["verified"].lower() == "false", "Synthetic cases must never be verified=true"
+            assert row["source"] == "synthetic"
+            assert row["case_id"].startswith("SYNTH_")

@@ -1,4 +1,3 @@
-case_id,symbol,window_start,window_end,order_reference,order_url,description,label,verified,split
-CASE_TEMPLATE_001,PLACEHOLDER.NS,2023-01-01,2023-03-31,WTM/AB/EFD/001/2023,https://www.sebi.gov.in/enforcement/orders/sample1.html,Template placeholder - fill with real SEBI order details,1,false,dev
-CASE_TEMPLATE_002,PLACEHOLDER.NS,2023-04-01,2023-06-30,WTM/CD/EFD/002/2023,https://www.sebi.gov.in/enforcement/orders/sample2.html,Template placeholder - fill with real SEBI order details,1,false,test
-SYNTH_PUMP_001,SYNTH_ABC.NS,2024-01-10,2024-02-15,SYNTH_ORDER_REF_01,https://example.com/synth_order_01,Synthetic benchmark fixture for dry-run testing,1,false,dev
+case_id,symbol,window_start,window_end,order_reference,order_url,description,label,verified,split,source
+CASE_TEMPLATE_001,PLACEHOLDER.NS,2023-01-01,2023-03-31,WTM/AB/EFD/001/2023,https://www.sebi.gov.in/enforcement/orders/sample1.html,Template placeholder - replace with real SEBI order details,1,false,dev,sebi_official
+CASE_TEMPLATE_002,PLACEHOLDER.NS,2023-04-01,2023-06-30,WTM/CD/EFD/002/2023,https://www.sebi.gov.in/enforcement/orders/sample2.html,Template placeholder - replace with real SEBI order details,1,false,test,sebi_official

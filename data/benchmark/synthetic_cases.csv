@@ -1,0 +1,5 @@
+case_id,symbol,window_start,window_end,order_reference,order_url,description,label,verified,split,source
+SYNTH_PUMP_001,SYNTH_PUMP_A.NS,2024-01-10,2024-02-15,SYNTH_ORDER_001,https://example.com/synth_01,Synthetic benchmark fixture for dry-run testing (injected exponential pump),1,false,dev,synthetic
+SYNTH_PUMP_002,SYNTH_PUMP_B.NS,2024-03-01,2024-04-10,SYNTH_ORDER_002,https://example.com/synth_02,Synthetic benchmark fixture for dry-run testing (injected circular volume pump),1,false,test,synthetic
+SYNTH_CTRL_001,SYNTH_NORM_A.NS,2024-01-10,2024-02-15,SYNTH_ORDER_CTRL_01,https://example.com/synth_ctrl_01,Synthetic negative control fixture (stationary random walk),0,false,dev,synthetic
+SYNTH_CTRL_002,SYNTH_NORM_B.NS,2024-03-01,2024-04-10,SYNTH_ORDER_CTRL_02,https://example.com/synth_ctrl_02,Synthetic negative control fixture (stationary random walk),0,false,test,synthetic
