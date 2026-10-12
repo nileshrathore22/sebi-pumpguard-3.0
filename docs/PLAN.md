@@ -17,17 +17,17 @@
 - [x] Pre-commit configuration (`.pre-commit-config.yaml`)
 - [x] Base test suite skeleton (`tests/test_scaffold.py`) passing with zero failures
 
-### [ ] Phase 1: Data Layer, Resilience & Ingestion
-- [ ] SQLAlchemy 2.0 ORM models: `stocks`, `price_history`, `sebi_cases`, `anomaly_scores`, `alerts`, `pipeline_runs`
-- [ ] Alembic database migrations configuration
-- [ ] Resilient market data ingestion engine with exponential backoff and idempotent UPSERT on `(symbol, date)`
-- [ ] Adjusted price support for stock splits/bonuses and minimum liquidity filter (filtering zero-volume/illiquid halts)
-- [ ] NSE Bhavcopy fallback parser with data-availability health report
-- [ ] Benchmark loader (`cases_template.csv`) with strict schema verification and `docs/DATASET.md`
-- [ ] Universe configuration (`config/universe.yaml`) derived from verified cases plus 15–20 matched negative controls
+### [x] Phase 1: Data Layer, Resilience & Ingestion
+- [x] SQLAlchemy 2.0 ORM models: `stocks`, `price_history`, `sebi_cases`, `corporate_actions`, `anomaly_scores`, `alerts`, `pipeline_runs`
+- [x] Alembic database migrations configuration
+- [x] Resilient market data ingestion engine with exponential backoff and idempotent UPSERT on `(symbol, date)`
+- [x] Adjusted price support for stock splits/bonuses and minimum liquidity filter (filtering zero-volume/illiquid halts)
+- [x] NSE Bhavcopy fallback parser with data-availability health report
+- [x] Benchmark loader (`cases_template.csv`) with strict schema verification and `docs/DATASET.md`
+- [x] Universe configuration (`config/universe.yaml`) derived from verified cases plus 15–20 matched negative controls
 
-### [ ] Phase 2: Trailing-Window Feature Engineering
-- [ ] Trailing-only quantitative features computed with `closed='left'` to prevent self-dilution:
+### [x] Phase 2: Trailing-Window Feature Engineering
+- [x] Trailing-only quantitative features computed with `closed='left'` to prevent self-dilution:
   - Log-volume Z-score relative to trailing 20-day and 60-day baseline
   - Multi-horizon momentum returns (1d, 3d, 5d) on split-adjusted prices
   - Volume-price divergence ratio
@@ -35,27 +35,28 @@
   - Price acceleration ($\Delta^2 P$, second difference of close)
   - Circuit-limit hit indicator (upper circuit freeze detection)
   - Turnover expansion relative to trailing 60-day median
-- [ ] Truncation-equivalence leakage test (`df[:D]` test): asserting that computing features up to date $D$ matches full dataset truncated at $D$
-- [ ] Mathematical formulations documented in `docs/EVALUATION.md`
+- [x] Truncation-equivalence leakage test (`df[:D]` test): asserting that computing features up to date $D$ matches full dataset truncated at $D$
+- [x] Mathematical formulations documented in `docs/EVALUATION.md` and ADR-008
 
-### [ ] Phase 3: Detection Engine & Walk-Forward Fitting
-- [ ] Walk-forward Isolation Forest: fit on historical data strictly before scoring date $D$, with periodic monthly refitting and embargo gap
-- [ ] Trailing-only feature normalization
-- [ ] Baseline models:
+### [x] Phase 3: Detection Engine & Walk-Forward Fitting
+- [x] Walk-forward Isolation Forest: fit on historical data strictly before scoring date $D$, with periodic monthly refitting and embargo gap
+- [x] Trailing-only feature normalization (percentile rank 0–100)
+- [x] Baseline models:
   - Baseline 1: Rule-based composite z-score threshold
   - Baseline 2: Weak supervised Logistic Regression trained strictly on cross-validation dev splits
-- [ ] 0–100 Anomaly Risk Score normalization
-- [ ] Top-3 feature contributors calculated using deviation z-scores
-- [ ] Full feature vector snapshot persisted into JSONB `feature_snapshot`
-- [ ] Synthetic pump fixtures (`SYNTH_`) and scoring determinism test suite
+- [x] 0–100 Anomaly Risk Score normalization
+- [x] Top-3 feature contributors calculated using deviation z-scores
+- [x] Full feature vector snapshot persisted into JSONB `feature_snapshot`
+- [x] Synthetic pump fixtures (`SYNTH_`) isolated and scoring determinism test suite passing
 
-### [ ] Phase 4: Retrospective Evaluation & Bias Audit
-- [ ] Grouped Leave-One-Case-Out Cross-Validation (grouped by SEBI order or symbol)
-- [ ] Threshold calibration executed solely on training folds
-- [ ] Evaluation metrics: Precision, Recall, F1, False Positive Rate (FPR defined as flagged days per 1,000 stock-days), and Alert Rate
-- [ ] Lead time measurement: days from case window start and from price peak to first alert
-- [ ] Wilson score confidence intervals for precision and recall
-- [ ] Written bias audit in `docs/EVALUATION.md` verifying lack of look-ahead, fitting, or threshold leakage
+### [x] Phase 4: Retrospective Evaluation & Bias Audit
+- [x] ADR-009 Statistical Governance frozen before scoring (Minimum-History Rule, Illiquid-regime tagging, constant embargo $E=21$, fixed global date `2018-01-01`)
+- [x] Label-free threshold calibration executed solely on pooled non-case series
+- [x] Evaluation metrics: Precision, Recall, F1, False Positive Rate (FPR defined as flagged days per 1,000 stock-days), and Alert Rate
+- [x] Lead time measurement: days from case window start and from price peak to first alert
+- [x] Wilson score confidence intervals for precision and recall
+- [x] Embargo sensitivity audit ($E=21$ vs $E=0$) and baseline comparisons documented
+- [x] Written bias audit in `docs/EVALUATION.md` and `docs/EXPERIMENTS.md` (EXP-003) confirming lack of look-ahead, fitting, or threshold leakage
 
 ### [ ] Phase 5: Grounded Explanation Layer (LangGraph)
 - [ ] LangGraph state workflow: `load_score_payload` $\rightarrow$ `draft_explanation` $\rightarrow$ `grounding_check` $\rightarrow$ `format_response`

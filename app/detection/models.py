@@ -25,11 +25,13 @@ class WalkForwardIsolationForest:
         n_estimators: int = 100,
         refit_interval: int = 21,
         min_train_bars: int = 60,
+        embargo_bars: int = 0,
         random_state: int = 42,
     ):
         self.n_estimators = n_estimators
         self.refit_interval = refit_interval
         self.min_train_bars = min_train_bars
+        self.embargo_bars = embargo_bars
         self.random_state = random_state
 
     def fit_and_score_series(self, feature_df: pd.DataFrame) -> pd.DataFrame:
@@ -38,7 +40,8 @@ class WalkForwardIsolationForest:
         Returns DataFrame with:
         ['date', 'raw_score', 'anomaly_score_100', 'top_contributors', 'feature_snapshot']
         """
-        if feature_df.empty or len(feature_df) < self.min_train_bars:
+        start_score_bar = self.min_train_bars + self.embargo_bars
+        if feature_df.empty or len(feature_df) < start_score_bar:
             logger.warning("Insufficient bars for walk-forward training")
             return pd.DataFrame()
 
@@ -55,11 +58,12 @@ class WalkForwardIsolationForest:
         last_refit_bar = -1
         trailing_raw_scores: list[float] = []
 
-        for t in range(self.min_train_bars, n_bars):
+        for t in range(start_score_bar, n_bars):
             # Check if fixed calendar refit is due
             if current_model is None or (t - last_refit_bar) >= self.refit_interval:
-                # Train solely on data strictly before t (0 to t-1)
-                x_train = x_mat[:t]
+                # Train solely on data strictly before t - embargo_bars
+                train_cutoff = max(self.min_train_bars, t - self.embargo_bars)
+                x_train = x_mat[:train_cutoff]
                 current_model = IsolationForest(
                     n_estimators=self.n_estimators,
                     max_samples="auto",

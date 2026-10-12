@@ -121,3 +121,6 @@ class TrailingFeatureEngineer:
         })
 
         return features_df
+
+
+FeatureEngineer = TrailingFeatureEngineer

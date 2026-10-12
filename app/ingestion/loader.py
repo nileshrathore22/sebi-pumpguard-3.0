@@ -29,13 +29,22 @@ class MarketDataLoader:
         liquidity_band: str | None = None,
     ) -> Stock:
         """Registers a stock in the database if it does not already exist."""
-        clean_symbol = symbol if symbol.endswith(".NS") else f"{symbol}.NS"
+        if symbol.endswith(".BO"):
+            clean_symbol = symbol
+            exchange = "BSE"
+        elif symbol.endswith(".NS"):
+            clean_symbol = symbol
+            exchange = "NSE"
+        else:
+            clean_symbol = f"{symbol}.NS"
+            exchange = "NSE"
+
         stock = self.db.execute(select(Stock).where(Stock.symbol == clean_symbol)).scalar_one_or_none()
         if not stock:
             stock = Stock(
                 symbol=clean_symbol,
-                name=name or clean_symbol.replace(".NS", ""),
-                exchange="NSE",
+                name=name or clean_symbol.split(".")[0],
+                exchange=exchange,
                 sector=sector,
                 market_cap_band=market_cap_band,
                 liquidity_band=liquidity_band,

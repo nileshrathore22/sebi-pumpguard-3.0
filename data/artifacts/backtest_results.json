@@ -1,0 +1,179 @@
+{
+  "status": "success",
+  "is_synthetic": false,
+  "viva_warning": "WARNING: Eligible verified case count (N=2) is below the recommended viva benchmark threshold (N=15). Confidence intervals will be wide.",
+  "eligible_positive_count": 2,
+  "excluded_case_count": 1,
+  "excluded_cases": [
+    {
+      "case_id": "SEBI-SHARPLINE-2022",
+      "symbol": "SHARPLINE.BO",
+      "reason": "INSUFFICIENT_HISTORY: 19 bars before window_start (minimum 60 required per ADR-009)",
+      "pre_bars": 19,
+      "window_start": "2022-04-12"
+    }
+  ],
+  "calibration_report": {
+    "calibrated_threshold": 100.0,
+    "target_alert_rate_budget": 0.01,
+    "empirical_alert_rate": 0.0128,
+    "flagged_normal_days_per_1000": 12.8,
+    "calibration_samples": 2576,
+    "methodology": "label_free_quantile_budget"
+  },
+  "primary_model": {
+    "name": "WalkForwardIsolationForest",
+    "embargo_days": 21,
+    "refit_interval": 21,
+    "min_history_bars": 60,
+    "threshold": 100.0,
+    "metrics": {
+      "true_positives": 0,
+      "false_negatives": 2,
+      "false_positives_cases": 2,
+      "true_negatives_cases": 2,
+      "total_positive_cases": 2,
+      "total_control_cases": 4,
+      "recall": 0.0,
+      "recall_wilson_95_ci": [
+        0.0,
+        0.6576
+      ],
+      "precision": 0.0,
+      "precision_wilson_95_ci": [
+        0.0,
+        0.6576
+      ],
+      "f1_score": 0.0,
+      "total_control_stock_days": 300,
+      "flagged_control_stock_days": 2,
+      "fpr_per_1000_stock_days": 6.67,
+      "mean_lead_time_from_start_days": null,
+      "median_lead_time_from_start_days": null,
+      "mean_lead_time_to_peak_days": null,
+      "median_lead_time_to_peak_days": null
+    },
+    "case_details": [
+      {
+        "case_id": "SEBI-DOL-2019",
+        "symbol": "DARSHANORNA.BO",
+        "regime": "illiquid_regime",
+        "detected": false,
+        "peak_score": 98.22,
+        "first_alert_date": null,
+        "lead_time_from_start_days": null,
+        "lead_time_to_peak_days": null
+      },
+      {
+        "case_id": "SEBI-UML-2021",
+        "symbol": "UNISON.BO",
+        "regime": "illiquid_regime",
+        "detected": false,
+        "peak_score": 88.68,
+        "first_alert_date": null,
+        "lead_time_from_start_days": null,
+        "lead_time_to_peak_days": null
+      }
+    ],
+    "control_details": [
+      {
+        "case_id": "CTRL_ILLIQUID_DOL_01",
+        "symbol": "CTRL_ILLIQUID_539884.BO",
+        "detected": false,
+        "total_days": 19,
+        "flagged_days": 0
+      },
+      {
+        "case_id": "CTRL_LIQUID_UML_01",
+        "symbol": "CTRL_LIQUID_538944.BO",
+        "detected": false,
+        "total_days": 20,
+        "flagged_days": 0
+      },
+      {
+        "case_id": "CTRL_SURV_01",
+        "symbol": "CTRL_SURV_INFIBEAM.BO",
+        "detected": true,
+        "total_days": 129,
+        "flagged_days": 1
+      },
+      {
+        "case_id": "CTRL_SURV_02",
+        "symbol": "CTRL_SURV_POWER.BO",
+        "detected": true,
+        "total_days": 132,
+        "flagged_days": 1
+      }
+    ]
+  },
+  "sensitivity_no_embargo": {
+    "name": "WalkForwardIsolationForest",
+    "embargo_days": 0,
+    "threshold": 100.0,
+    "metrics": {
+      "true_positives": 0,
+      "false_negatives": 2,
+      "false_positives_cases": 2,
+      "true_negatives_cases": 2,
+      "total_positive_cases": 2,
+      "total_control_cases": 4,
+      "recall": 0.0,
+      "recall_wilson_95_ci": [
+        0.0,
+        0.6576
+      ],
+      "precision": 0.0,
+      "precision_wilson_95_ci": [
+        0.0,
+        0.6576
+      ],
+      "f1_score": 0.0,
+      "total_control_stock_days": 300,
+      "flagged_control_stock_days": 2,
+      "fpr_per_1000_stock_days": 6.67,
+      "mean_lead_time_from_start_days": null,
+      "median_lead_time_from_start_days": null,
+      "mean_lead_time_to_peak_days": null,
+      "median_lead_time_to_peak_days": null
+    },
+    "delta_recall": 0.0,
+    "delta_precision": 0.0,
+    "delta_fpr_per_1000": 0.0
+  },
+  "baselines": {
+    "rule_based_composite": {
+      "true_positives": 1,
+      "false_negatives": 1,
+      "false_positives_cases": 2,
+      "true_negatives_cases": 2,
+      "total_positive_cases": 2,
+      "total_control_cases": 4,
+      "recall": 0.5,
+      "recall_wilson_95_ci": [
+        0.0945,
+        0.9055
+      ],
+      "precision": 0.3333,
+      "precision_wilson_95_ci": [
+        0.0615,
+        0.7923
+      ],
+      "f1_score": 0.4,
+      "total_control_stock_days": 300,
+      "flagged_control_stock_days": 4,
+      "fpr_per_1000_stock_days": 13.33,
+      "mean_lead_time_from_start_days": null,
+      "median_lead_time_from_start_days": null,
+      "mean_lead_time_to_peak_days": null,
+      "median_lead_time_to_peak_days": null
+    },
+    "weak_supervised_logistic": {
+      "recall": 0.0,
+      "precision": 0.0,
+      "f1_score": 0.0,
+      "fpr_per_1000_stock_days": 0.0,
+      "note": "Supervised baseline fails to fit: insufficient labeled positive training samples"
+    }
+  },
+  "config_hash": "2d2b31fd8352"
+}
