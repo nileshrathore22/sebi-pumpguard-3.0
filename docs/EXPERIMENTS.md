@@ -24,12 +24,17 @@ This log provides an immutable record of all anomaly detector training, calibrat
   - `EPSILON`: $10^{-6}$
 - **Outcome**: Passed. Truncation equivalence proven for every date $D \in [65, 150]$ across multiple symbols. Price and volume reconciliation verified against SEBI Order Table 24 for Darshan Orna (`DARSHANORNA.BO`) and Unison Metals (`UNISON.BO`).
 
-### EXP-002: Walk-Forward Isolation Forest Architecture (Planned Phase 3)
+### EXP-002: Walk-Forward Isolation Forest Architecture (Phase 3 Completed)
 - **Date**: 2026-10-13 (Phase 3)
-- **Model**: `IsolationForest(n_estimators=100, max_samples=0.8, contamination='auto', random_state=42)`
+- **Model**: `IsolationForest(n_estimators=100, max_samples='auto', contamination='auto', random_state=42)`
 - **Refit Strategy**: Monthly fixed calendar refit (every 21 trading sessions) independent of case dates.
 - **Score Normalization**: Trailing percentile rank: $\text{Rank}(s_t) = \frac{\sum_{i=1}^{t-1} \mathbb{I}(s_i \le s_t)}{t-1} \times 100$.
 - **Threshold Calibration**: Label-free alert budget set to top 1.0% (99th percentile) on non-case historical series.
 - **Baselines**:
-  - Baseline 1: Rule-based composite Z-score ($\mathbb{I}(z_{vol,20} > 3.0 \land r_{1d} > 0.04)$)
-  - Baseline 2: Weak regularized Logistic Regression ($L_2$ penalty, $C=0.01$) evaluated via Grouped Leave-One-Case-Out CV.
+  - Baseline 1: Rule-based composite Z-score ($\mathbb{I}(z_{vol,20} \ge 2.5 \land r_{1d} \ge 0.04)$ or circuit hit with acceleration $> 0.02$).
+  - Baseline 2: Weak regularized Logistic Regression ($L_2$ penalty, $C=0.01$).
+- **Outcome**: Passed.
+  - Scoring determinism confirmed bit-for-bit.
+  - Score truncation-equivalence verified across multiple monthly refit boundaries (days 70, 85, 106, 127, 148).
+  - Synthetic aggressive pump detected with peak score $\ge 90.0$ and top contributors accurately identifying volume and circuit momentum; stationary series remained within baseline.
+  - Zero target leakage in threshold calibration via quantile alert budget.

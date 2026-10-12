@@ -2,9 +2,11 @@
 
 from datetime import date, timedelta
 from typing import Any
+
 import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from app.db.models import PriceHistory
 
 
