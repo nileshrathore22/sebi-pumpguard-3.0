@@ -1,0 +1,73 @@
+# PumpGuard Architecture & Design Decisions Record (ADR)
+
+This document records the architectural, statistical, and engineering decisions made in PumpGuard. Every decision is documented to be rigorously defensible during academic viva examination.
+
+---
+
+## ADR-001: Walk-Forward Model Training with Embargo Gap
+- **Context**: Anomaly detection models trained on a complete historical time series that encompasses the manipulation period suffer from model-fitting leakage (the model learns the anomaly as part of normal distribution).
+- **Decision**:
+  - We use a **walk-forward training scheme**: To score date $D$, the Isolation Forest is fit solely on historical data strictly before $D$.
+  - To prevent computational explosion while preserving strict causality, models are refit periodically (monthly) rather than daily.
+  - Normalization statistics (mean, std, median) are strictly trailing (`closed='left'`).
+  - An embargo gap is enforced before known case windows to avoid contamination from initial covert accumulation phases.
+- **Viva Defense**: Demonstrates understanding that time-series ML cannot use random k-fold or full-history unsupervised fits without leakage.
+
+---
+
+## ADR-002: Truncation-Equivalence as the Primary Leakage Guard
+- **Context**: Off-by-one errors in rolling windows, look-ahead indexing in pandas (`shift(-1)`), or centered windows create catastrophic silent data leaks.
+- **Decision**:
+  - We establish an automated property-based test: For any random date $D$, computing features on `df[:D]` must be bit-for-bit identical to slicing the features computed on the full `df` at date $D$.
+  - Rolling windows enforce `closed='left'` so that day $D$'s spike does not dilute its own baseline.
+- **Viva Defense**: Provides mathematical proof of zero look-ahead bias rather than relying on code inspection.
+
+---
+
+## ADR-003: Grouped Leave-One-Case-Out Cross-Validation & Wilson Intervals
+- **Context**: The verified SEBI benchmark contains 15–20 enforcement cases. A fixed 50/50 train/test split yields $\sim 8$ cases per fold, producing extreme variance and risking data leakage if cases from the same enforcement order appear in both splits.
+- **Decision**:
+  - We employ **Grouped Leave-One-Case-Out Cross-Validation (GLOO-CV)**, grouping cases by SEBI Order Reference or Symbol.
+  - Threshold calibration is performed strictly on the training folds.
+  - Due to the small sample size ($n \approx 15\text{--}20$), bootstrap confidence intervals have erratic coverage; we calculate **Wilson score intervals** for precision and recall.
+- **Viva Defense**: Statistically honest methodology acknowledging the exact constraints of empirical regulatory enforcement data.
+
+---
+
+## ADR-004: Quantifying FPR as Flagged Days per 1,000 Stock-Days
+- **Context**: In financial surveillance, standard ROC False Positive Rates (FPR = FP / (FP + TN)) are misleading because legitimate trading days vastly outnumber manipulation days ($>99.5\%$ negative class), making FPR appear artificially near-zero.
+- **Decision**:
+  - We report **Flagged Days per 1,000 Stock-Days** on verified negative control periods (matched by sector and market capitalization).
+  - We simultaneously report the **Daily Alert Rate** to represent real-world analyst workflow burden.
+- **Viva Defense**: Follows quantitative surveillance industry standards (similar to SEBI IMAS and FINRA radar systems).
+
+---
+
+## ADR-005: Precomputed Score Serving & Endpoint Rate Limiting
+- **Context**: Computing multi-feature trailing metrics and fitting Isolation Forests inside an online HTTP request handler violates production latency requirements and invites denial-of-service vulnerabilities.
+- **Decision**:
+  - `GET /stocks/{symbol}/score` strictly reads precomputed rows from the `anomaly_scores` table populated by scheduled worker runs.
+  - `POST /evaluate/backtest` is protected with admin authentication and rate limiting.
+- **Viva Defense**: Clean separation between offline compute / batch scoring and online low-latency serving.
+
+---
+
+## ADR-006: Deterministic Grounding & SQL Case Citations over Vector Store
+- **Context**: LLMs generate plausible-sounding but hallucinated statistics and may use legally perilous accusations ("guaranteed fraud", "market manipulation"). Vector databases for 15–20 structured cases introduce unnecessary infrastructure and non-determinism.
+- **Decision**:
+  - Grounding is deterministic: every number and date in generated prose must strictly match the precomputed feature snapshot JSON.
+  - A banned-term list prevents legally defamatory language; descriptions must strictly characterize statistical deviation from baseline.
+  - When the LLM fails grounding or no API key is provided, the system falls back seamlessly to a deterministic template generator.
+  - Case citations query `sebi_cases` directly via relational SQL.
+- **Viva Defense**: Ensures 100% testable, hallucination-free output suitable for regulatory and academic review.
+
+---
+
+## ADR-007: Fallback Data Source & Indian Equity Realism
+- **Context**: Small/micro-cap stocks frequently suffer from missing data, trading halts, upper circuit freezes, or splits/bonuses on free APIs like yfinance.
+- **Decision**:
+  - We include an NSE Bhavcopy archive parser fallback with a data-availability health report.
+  - Price momentum is computed on split/bonus-adjusted prices.
+  - We implement a minimum-liquidity filter and log-transformed volume to prevent division-by-zero or infinite z-scores on illiquid trading sessions.
+  - We explicitly track upper/lower circuit-limit freezes as first-class domain features.
+- **Viva Defense**: Direct domain adaptation for the realities of Indian equity market microstructure.

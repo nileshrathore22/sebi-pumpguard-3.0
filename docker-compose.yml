@@ -1,0 +1,90 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pumpguard_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pumpguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pumpguard}
+      POSTGRES_DB: ${POSTGRES_DB:-pumpguard_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pumpguard} -d ${POSTGRES_DB:-pumpguard_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: pumpguard_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: pumpguard_api
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-pumpguard}:${POSTGRES_PASSWORD:-pumpguard}@postgres:5432/${POSTGRES_DB:-pumpguard_db}
+      - REDIS_URL=redis://redis:6379/0
+      - ENVIRONMENT=production
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dashboard
+    container_name: pumpguard_dashboard
+    restart: always
+    depends_on:
+      - api
+    environment:
+      - API_URL=http://api:8000
+    ports:
+      - "8501:8501"
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: pumpguard_scheduler
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["python", "-m", "app.scheduler.worker"]
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-pumpguard}:${POSTGRES_PASSWORD:-pumpguard}@postgres:5432/${POSTGRES_DB:-pumpguard_db}
+      - REDIS_URL=redis://redis:6379/0
+
+volumes:
+  pgdata:
+  redisdata:
