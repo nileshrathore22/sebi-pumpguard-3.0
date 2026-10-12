@@ -89,16 +89,24 @@ class SEBICase(Base):
 
     case_id: Mapped[str] = mapped_column(String(50), primary_key=True)
     symbol: Mapped[str] = mapped_column(String(30), ForeignKey("stocks.symbol"), nullable=False)
+    exchange: Mapped[str] = mapped_column(String(20), default="NSE", nullable=False)
+    scrip_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    precursor_start: Mapped[date | None] = mapped_column(Date, nullable=True)
     window_start: Mapped[date] = mapped_column(Date, nullable=False)
     window_end: Mapped[date] = mapped_column(Date, nullable=False)
-    order_reference: Mapped[str] = mapped_column(String(100), nullable=False)
+    peak_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    order_reference: Mapped[str] = mapped_column(String(150), nullable=False)
+    order_dates: Mapped[str | None] = mapped_column(String(100), nullable=True)
     order_url: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
+    network_group: Mapped[str | None] = mapped_column(String(100), nullable=True)
     label: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # 1 = anomaly/pump, 0 = negative control
+    evidence_status: Mapped[str | None] = mapped_column(String(50), default="order_text_read", nullable=True)
     verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     split: Mapped[str] = mapped_column(String(20), default="dev", nullable=False)  # 'dev' or 'test'
     source: Mapped[str] = mapped_column(String(30), default="sebi_official", nullable=False)  # 'sebi_official' or 'synthetic'
     data_status: Mapped[str] = mapped_column(String(30), default="available", nullable=False)  # 'available' or 'data_unavailable'
+    caveats: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     stock: Mapped["Stock"] = relationship("Stock", back_populates="cases")
 

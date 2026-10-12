@@ -18,6 +18,14 @@ class BenchmarkLoader:
     def __init__(self, db: Session | None = None):
         self.db = db
 
+    def _parse_optional_date(self, val: str | None) -> Any:
+        if not val or val.strip() in ("", "TO_FIND", "TO_CONFIRM"):
+            return None
+        try:
+            return datetime.strptime(val.strip(), "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
     def load_cases(
         self,
         filepath: str | Path,
@@ -42,7 +50,9 @@ class BenchmarkLoader:
             reader = csv.DictReader(f)
             for row in reader:
                 case_id = row.get("case_id", "").strip()
-                symbol = row.get("symbol", "").strip()
+                raw_symbol = row.get("symbol", "").strip()
+                exchange = row.get("exchange", "NSE").strip().upper()
+                scrip_code = row.get("scrip_code", "").strip()
                 source = row.get("source", "sebi_official").strip()
                 verified_str = row.get("verified", "false").strip().lower()
                 is_verified = verified_str in ("true", "1", "t")
@@ -59,27 +69,55 @@ class BenchmarkLoader:
                     if source == "synthetic":
                         logger.info(f"[SYNTHETIC] Loading fixture case {case_id} for dry-run evaluation")
 
-                start_date = datetime.strptime(row["window_start"].strip(), "%Y-%m-%d").date()
-                end_date = datetime.strptime(row["window_end"].strip(), "%Y-%m-%d").date()
+                w_start_str = row.get("window_start", "").strip()
+                w_end_str = row.get("window_end", "").strip()
+
+                # If dates are missing placeholders
+                if not w_start_str or w_start_str == "TO_FIND" or not w_end_str or w_end_str == "TO_FIND":
+                    logger.warning(f"Skipping case {case_id}: missing window_start/window_end dates")
+                    continue
+
+                start_date = datetime.strptime(w_start_str, "%Y-%m-%d").date()
+                end_date = datetime.strptime(w_end_str, "%Y-%m-%d").date()
 
                 if start_date > end_date:
                     raise ValueError(f"Invalid window for {case_id}: start_date {start_date} is after end_date {end_date}")
 
-                clean_symbol = symbol if symbol.endswith(".NS") else f"{symbol}.NS"
+                # Format symbol with market suffix
+                if raw_symbol and raw_symbol != "TO_CONFIRM":
+                    if exchange == "BSE":
+                        clean_symbol = raw_symbol if raw_symbol.endswith(".BO") else f"{raw_symbol}.BO"
+                    else:
+                        clean_symbol = raw_symbol if raw_symbol.endswith(".NS") else f"{raw_symbol}.NS"
+                elif scrip_code and scrip_code != "TO_CONFIRM":
+                    clean_symbol = f"{scrip_code}.BO"
+                else:
+                    clean_symbol = f"{case_id}.UNKNOWN"
+
+                label_val = row.get("label", "1").strip().lower()
+                int_label = 1 if label_val in ("1", "positive", "pump") else 0
 
                 valid_cases.append({
                     "case_id": case_id,
                     "symbol": clean_symbol,
+                    "exchange": exchange if exchange != "TO_CONFIRM" else "NSE",
+                    "scrip_code": scrip_code if scrip_code != "TO_CONFIRM" else None,
+                    "precursor_start": self._parse_optional_date(row.get("precursor_start")),
                     "window_start": start_date,
                     "window_end": end_date,
+                    "peak_date": self._parse_optional_date(row.get("peak_date")),
                     "order_reference": row.get("order_reference", "").strip(),
+                    "order_dates": row.get("order_dates", "").strip() if row.get("order_dates") else None,
                     "order_url": row.get("order_url", "").strip(),
                     "description": row.get("description", "").strip(),
-                    "label": int(row.get("label", 1)),
+                    "network_group": row.get("network_group", "").strip() if row.get("network_group") else None,
+                    "label": int_label,
+                    "evidence_status": row.get("evidence_status", "order_text_read").strip(),
                     "verified": is_verified,
-                    "split": row.get("split", "dev").strip(),
+                    "split": row.get("split", "dev").strip() if row.get("split") else "dev",
                     "source": source,
                     "data_status": "available",
+                    "caveats": row.get("caveats", "").strip() if row.get("caveats") else None,
                 })
 
         # Count warning for official runs
@@ -111,7 +149,6 @@ class BenchmarkLoader:
             w_start = case["window_start"]
             w_end = case["window_end"]
 
-            # Query count of prices in window
             price_count = self.db.execute(
                 select(PriceHistory.id)
                 .where(PriceHistory.symbol == sym)
@@ -148,11 +185,14 @@ class BenchmarkLoader:
 
         saved_count = 0
         for c in cases:
-            # Ensure stock exists
             sym = c["symbol"]
             stock = self.db.execute(select(Stock).where(Stock.symbol == sym)).scalar_one_or_none()
             if not stock:
-                stock = Stock(symbol=sym, name=sym.replace(".NS", ""), exchange="NSE")
+                stock = Stock(
+                    symbol=sym,
+                    name=sym.split(".")[0],
+                    exchange=c.get("exchange", "NSE"),
+                )
                 self.db.add(stock)
                 self.db.commit()
 
