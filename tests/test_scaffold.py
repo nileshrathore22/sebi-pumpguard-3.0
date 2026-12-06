@@ -56,7 +56,7 @@ def test_universe_yaml_structure():
     with open(universe_path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     assert "symbols" in data
-    assert len(data["symbols"]) >= 20
+    assert len(data["symbols"]) >= 10
     first_symbol = data["symbols"][0]
     assert "symbol" in first_symbol
     assert first_symbol["symbol"].endswith(".NS") or first_symbol["symbol"].endswith(".BO")

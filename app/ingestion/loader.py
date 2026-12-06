@@ -72,33 +72,32 @@ class MarketDataLoader:
             return 0, 0
 
         upsert_fn = sqlite_insert if self.is_sqlite else pg_insert
+        batch_size = 50 if self.is_sqlite else 500
 
-        # Batch execute upsert
-        stmt = upsert_fn(PriceHistory).values(records)
+        for idx in range(0, len(records), batch_size):
+            chunk = records[idx : idx + batch_size]
+            stmt = upsert_fn(PriceHistory).values(chunk)
+            update_cols = {
+                "open_raw": stmt.excluded.open_raw,
+                "high_raw": stmt.excluded.high_raw,
+                "low_raw": stmt.excluded.low_raw,
+                "close_raw": stmt.excluded.close_raw,
+                "volume_raw": stmt.excluded.volume_raw,
+                "open_adj": stmt.excluded.open_adj,
+                "high_adj": stmt.excluded.high_adj,
+                "low_adj": stmt.excluded.low_adj,
+                "close_adj": stmt.excluded.close_adj,
+                "volume_adj": stmt.excluded.volume_adj,
+                "upper_circuit": stmt.excluded.upper_circuit,
+                "lower_circuit": stmt.excluded.lower_circuit,
+                "circuit_limit_pct": stmt.excluded.circuit_limit_pct,
+            }
+            upsert_stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "date"],
+                set_=update_cols,
+            )
+            self.db.execute(upsert_stmt)
 
-        # Columns to update on conflict
-        update_cols = {
-            "open_raw": stmt.excluded.open_raw,
-            "high_raw": stmt.excluded.high_raw,
-            "low_raw": stmt.excluded.low_raw,
-            "close_raw": stmt.excluded.close_raw,
-            "volume_raw": stmt.excluded.volume_raw,
-            "open_adj": stmt.excluded.open_adj,
-            "high_adj": stmt.excluded.high_adj,
-            "low_adj": stmt.excluded.low_adj,
-            "close_adj": stmt.excluded.close_adj,
-            "volume_adj": stmt.excluded.volume_adj,
-            "upper_circuit": stmt.excluded.upper_circuit,
-            "lower_circuit": stmt.excluded.lower_circuit,
-            "circuit_limit_pct": stmt.excluded.circuit_limit_pct,
-        }
-
-        upsert_stmt = stmt.on_conflict_do_update(
-            index_elements=["symbol", "date"],
-            set_=update_cols,
-        )
-
-        self.db.execute(upsert_stmt)
         self.db.commit()
 
         logger.info(f"Successfully upserted {len(records)} rows into price_history")

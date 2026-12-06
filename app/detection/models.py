@@ -152,4 +152,4 @@ class WeakSupervisedLogisticBaseline:
 
         self.model.fit(x_train, y_train)
         probs = self.model.predict_proba(x_test)[:, 1]
-        return probs * 100.0
+        return np.asarray(probs * 100.0, dtype=float)

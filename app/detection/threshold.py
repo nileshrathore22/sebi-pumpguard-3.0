@@ -1,5 +1,6 @@
 """Label-free threshold selection routine based on an alert-rate budget on non-case data."""
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -22,9 +23,9 @@ class AlertRateThresholdCalibrator:
         self.target_alert_rate = target_alert_rate
         self.burn_in_bars = burn_in_bars
 
-    def filter_burn_in(self, scored_series_list: list[np.ndarray | pd.Series | list[float]]) -> np.ndarray:
+    def filter_burn_in(self, scored_series_list: Sequence[np.ndarray | pd.Series | list[float]]) -> np.ndarray:
         """Filters out the first M burn-in bars from each scored series before pooling into calibration."""
-        pooled = []
+        pooled: list[float] = []
         for s in scored_series_list:
             arr = np.asarray(s)
             clean = arr[~np.isnan(arr)]

@@ -99,11 +99,15 @@ def merge_alerts_into_episodes(
 def pd_to_date(d: Any) -> date:
     """Helper to convert date / timestamp / string to standard datetime.date."""
     if hasattr(d, "date"):
-        return d.date()
+        res: date = d.date()
+        return res
     if isinstance(d, str):
         import pandas as pd
-        return pd.to_datetime(d).date()
-    return d
+        parsed: date = pd.to_datetime(d).date()
+        return parsed
+    if isinstance(d, date):
+        return d
+    raise TypeError(f"Cannot convert {type(d)} to date")
 
 
 def calculate_timing_metrics(
