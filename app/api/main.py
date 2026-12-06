@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -328,6 +330,22 @@ def run_backtest_endpoint(body: BacktestRequest | None = None) -> BacktestRespon
         baselines=result["baselines"],
         viva_warning=result.get("viva_warning"),
         disclaimer=REGULATORY_DISCLAIMER,
+    )
+
+
+@app.get("/report/download", tags=["Report"])
+def download_completed_report() -> FileResponse:
+    """Serves the completed project report PDF for direct browser download."""
+    pdf_path = Path("report_assets/Nilesh_Rathore_Major_Project_Completed.pdf")
+    if not pdf_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Completed project report PDF not found.",
+        )
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        filename="Nilesh_Rathore_Major_Project_Completed.pdf",
     )
 
 

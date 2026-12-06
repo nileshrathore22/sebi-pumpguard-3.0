@@ -364,6 +364,17 @@ st.sidebar.title("🛡️ PumpGuard")
 st.sidebar.caption("Quantitative Equity Anomaly Surveillance")
 selected_page = st.sidebar.radio("Navigation", pages, index=default_idx)
 
+_REPORT_PDF = Path("report_assets/Nilesh_Rathore_Major_Project_Completed.pdf")
+if _REPORT_PDF.exists():
+    st.sidebar.divider()
+    st.sidebar.download_button(
+        label="📄 Download Completed Report (PDF)",
+        data=_REPORT_PDF.read_bytes(),
+        file_name="Nilesh_Rathore_Major_Project_Completed.pdf",
+        mime="application/pdf",
+        use_container_width=True,
+    )
+
 stocks_list = fetch_stocks()
 stock_symbols = [s["symbol"] for s in stocks_list]
 
