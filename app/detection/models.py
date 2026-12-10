@@ -56,6 +56,7 @@ class WalkForwardIsolationForest:
 
         current_model = None
         last_refit_bar = -1
+        block_raw_scores: np.ndarray | None = None
         trailing_raw_scores: list[float] = []
 
         for t in range(start_score_bar, n_bars):
@@ -73,10 +74,12 @@ class WalkForwardIsolationForest:
                 )
                 current_model.fit(x_train)
                 last_refit_bar = t
+                block_end = min(n_bars, t + self.refit_interval)
+                block_raw_scores = -current_model.decision_function(x_mat[t:block_end])
 
-            # Score bar t
-            x_t = x_mat[t : t + 1]
-            score_t = float(-current_model.decision_function(x_t)[0])
+            # Score bar t from precomputed block output
+            assert block_raw_scores is not None
+            score_t = float(block_raw_scores[t - last_refit_bar])
             raw_scores[t] = score_t
 
             # Trailing percentile rank normalization: compare score_t against past scores only

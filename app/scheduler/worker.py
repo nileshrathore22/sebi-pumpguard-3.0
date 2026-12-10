@@ -8,7 +8,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -188,11 +188,13 @@ def run_daily_pipeline(
         if not skip_fetch:
             fetcher = MarketDataFetcher()
             loader = MarketDataLoader(db)
+            # yfinance treats `end` as exclusive, so add 1 day to include today's closing bar
+            effective_end = end_date or (date.today() + timedelta(days=1)).isoformat()
             run_row = loader.run_ingestion_pipeline(
                 symbols=target_symbols,
                 fetcher=fetcher,
                 start_date=start_date,
-                end_date=end_date or date.today().isoformat(),
+                end_date=effective_end,
             )
             run_id = run_row.run_id
 
@@ -213,6 +215,25 @@ def run_daily_pipeline(
     finally:
         if own_session:
             db.close()
+
+
+def sync_live_group_a(
+    db: Session | None = None,
+    lookback_days: int = 45,
+    threshold: float = FROZEN_THRESHOLD,
+) -> dict[str, Any]:
+    """Incrementally fetches live NSE bars for Group A surveillance equities and re-scores."""
+    group_a_symbols = [s for s in load_universe_symbols() if s.endswith(".NS")]
+    start_str = (date.today() - timedelta(days=lookback_days)).isoformat()
+    end_str = (date.today() + timedelta(days=1)).isoformat()
+    return run_daily_pipeline(
+        db=db,
+        symbols=group_a_symbols,
+        start_date=start_str,
+        end_date=end_str,
+        threshold=threshold,
+        skip_fetch=False,
+    )
 
 
 def main() -> None:

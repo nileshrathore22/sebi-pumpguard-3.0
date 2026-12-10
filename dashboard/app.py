@@ -37,6 +37,7 @@ from app.db.models import (  # noqa: E402
 )
 from app.db.session import SessionLocal  # noqa: E402
 from app.explain.graph import generate_grounded_explanation, load_score_payload_from_db  # noqa: E402
+from app.scheduler.worker import sync_live_group_a  # noqa: E402
 
 ensure_database_ready()
 
@@ -63,8 +64,13 @@ st.markdown(
         background: radial-gradient(circle at 12% 0%, #111c38 0%, #0a0f1e 48%, #070b16 100%);
         color: #f1f5f9;
     }
+    header[data-testid="stHeader"] {
+        background: rgba(10, 15, 30, 0.72);
+        backdrop-filter: blur(8px);
+        height: 2.75rem;
+    }
     .block-container {
-        padding-top: 1.25rem;
+        padding-top: 3.6rem !important;
         padding-bottom: 2.5rem;
         max-width: 1420px;
     }
@@ -750,6 +756,8 @@ if "nav_page" not in st.session_state:
 
 stocks_list = fetch_stocks()
 stock_symbols = [s["symbol"] for s in stocks_list]
+scored_dates = [str(s["latest_score_date"]) for s in stocks_list if s.get("latest_score_date")]
+latest_data_date = max(scored_dates) if scored_dates else "N/A"
 if "selected_symbol" not in st.session_state:
     q_sym = st.query_params.get("symbol")
     st.session_state["selected_symbol"] = q_sym if q_sym in stock_symbols else ("VEDL.NS" if "VEDL.NS" in stock_symbols else (stock_symbols[0] if stock_symbols else ""))
@@ -766,6 +774,7 @@ st.markdown(
       </div>
       <div class="pg-badges">
         <span class="pg-badge pg-badge-live">● SYSTEM ONLINE</span>
+        <span class="pg-badge">DATA AS OF: {latest_data_date}</span>
         <span class="pg-badge">MODEL: WALK-FORWARD IF v1.0</span>
         <span class="pg-badge">EMBARGO: 21D</span>
         <span class="pg-badge">CUTOFF: {FROZEN_THRESHOLD}</span>
@@ -825,7 +834,27 @@ if selected_page == "Command Center":
         unsafe_allow_html=True,
     )
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+    sync_col1, sync_col2 = st.columns([3.3, 1.3])
+    with sync_col1:
+        st.caption(
+            f"📅 Surveillance snapshot calibrated through **{latest_data_date}** "
+            "(10 Group A NSE equities + 3 Group B SEBI benchmarks). Click Sync to pull the latest NSE closing bars."
+        )
+    with sync_col2:
+        if st.button(
+            "🔄 Sync Live Market Data",
+            use_container_width=True,
+            help="Fetch recent NSE trading days up to today via Yahoo Finance and re-score Group A stocks",
+        ):
+            with st.spinner("Fetching live NSE market data & re-scoring Group A equities..."):
+                sync_res = sync_live_group_a()
+            st.cache_data.clear()
+            st.toast(
+                f"Live sync complete: {sync_res.get('symbols_processed', 0)} NSE stocks updated, "
+                f"{sync_res.get('alerts_generated', 0)} total alerts."
+            )
+            st.rerun()
 
     col_radar, col_movers = st.columns([1.35, 1.0])
 
@@ -862,17 +891,32 @@ if selected_page == "Command Center":
                         ),
                     )
                 )
-            fig_rad.add_hline(y=FROZEN_THRESHOLD, line_dash="dash", line_color="#ef4444", annotation_text="97.30 Alert Cutoff")
-            fig_rad.add_hline(y=75.0, line_dash="dot", line_color="#f59e0b", annotation_text="75.0 Elevated")
+            fig_rad.add_hline(
+                y=FROZEN_THRESHOLD,
+                line_dash="dash",
+                line_color="#ef4444",
+                annotation_text="97.30 Alert Cutoff",
+                annotation_position="top left",
+                annotation_font_color="#fca5a5",
+            )
+            fig_rad.add_hline(
+                y=75.0,
+                line_dash="dot",
+                line_color="#f59e0b",
+                annotation_text="75.0 Elevated",
+                annotation_position="top left",
+                annotation_font_color="#fcd34d",
+            )
             fig_rad.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="rgba(17, 24, 39, 0.72)",
                 plot_bgcolor="rgba(10, 15, 30, 0.65)",
-                height=370,
+                height=385,
                 xaxis_title="Flagged Days per 1,000 Scored Sessions",
                 yaxis_title="Latest Anomaly Score (0–100)",
-                yaxis_range=[0, 108],
-                margin=dict(l=25, r=20, t=25, b=25),
+                yaxis_range=[0, 112],
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                margin=dict(l=25, r=20, t=42, b=25),
             )
             st.plotly_chart(fig_rad, use_container_width=True)
 
