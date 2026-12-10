@@ -582,7 +582,7 @@ def render_factor_bars(top_factors: list[dict[str, Any]]) -> go.Figure:
         plot_bgcolor="rgba(0,0,0,0)",
         height=175,
         margin=dict(l=10, r=45, t=10, b=10),
-        xaxis=dict(title="Deviation Z-Score", gridcolor="rgba(148,163,184,0.12)", zeroline=False),
+        xaxis=dict(title="Deviation Z-Score", range=[0, max(vals) * 1.24 if vals else 1.0], gridcolor="rgba(148,163,184,0.12)", zeroline=False),
         yaxis=dict(gridcolor="rgba(0,0,0,0)"),
     )
     return fig
@@ -840,25 +840,25 @@ if selected_page == "Command Center":
             for tier_name, grp in df_rad.groupby("tier"):
                 fig_rad.add_trace(
                     go.Scatter(
-                        x=grp["scored_days"],
+                        x=grp["flagged_per_1000"],
                         y=grp["latest_score"],
                         mode="markers+text",
                         text=grp["symbol"].str.replace(".NS", "", regex=False).str.replace(".BO", "", regex=False),
                         textposition="top center",
                         textfont=dict(size=10, color="#e2e8f0"),
                         marker=dict(
-                            size=[max(14, min(38, r * 1.15)) for r in grp["flagged_per_1000"]],
+                            size=[max(14, min(34, (d / 100.0) + 12)) for d in grp["scored_days"]],
                             color=color_map.get(str(tier_name), "#38bdf8"),
                             opacity=0.88,
                             line=dict(color="#f8fafc", width=1),
                         ),
                         name=str(tier_name),
-                        customdata=grp[["name", "sector", "flagged_days", "flagged_per_1000", "latest_score_date"]],
+                        customdata=grp[["name", "sector", "flagged_days", "scored_days", "latest_score_date"]],
                         hovertemplate=(
                             "<b>%{text}</b> (%{customdata[0]})<br>"
                             "Sector: %{customdata[1]}<br>"
                             "Latest Score: %{y:.2f} (as of %{customdata[4]})<br>"
-                            "Flagged Days: %{customdata[2]} (%{customdata[3]:.2f}/1,000)<extra></extra>"
+                            "Flagged Days: %{customdata[2]} / %{customdata[3]} (%{x:.2f}/1,000)<extra></extra>"
                         ),
                     )
                 )
@@ -869,7 +869,7 @@ if selected_page == "Command Center":
                 paper_bgcolor="rgba(17, 24, 39, 0.72)",
                 plot_bgcolor="rgba(10, 15, 30, 0.65)",
                 height=370,
-                xaxis_title="Scored Trading Sessions",
+                xaxis_title="Flagged Days per 1,000 Scored Sessions",
                 yaxis_title="Latest Anomaly Score (0–100)",
                 yaxis_range=[0, 108],
                 margin=dict(l=25, r=20, t=25, b=25),
@@ -1336,7 +1336,7 @@ elif selected_page == "Alerts & Operations":
             a for a in alerts_all
             if (a_sym == "All" or a["symbol"] == a_sym) and float(a["score"]) >= min_sc
         ]
-        st.caption(f"Showing {len(filtered_alerts)} grounded alerts (latest 25 rendered as cards below; full table downloadable/searchable).")
+        st.caption(f"Showing {len(filtered_alerts)} grounded alerts (latest 12 rendered as cards below; full table expandable).")
         for a in filtered_alerts[:12]:
             clean_txt = a["explanation_text"].replace(REGULATORY_DISCLAIMER, "").strip()
             st.markdown(
