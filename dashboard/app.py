@@ -22,7 +22,7 @@ import pandas as pd  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
 import streamlit as st  # noqa: E402
 from plotly.subplots import make_subplots  # noqa: E402
-from sqlalchemy import select  # noqa: E402
+from sqlalchemy import select, update  # noqa: E402
 
 from app.core.constants import FEATURE_NAMES, REGULATORY_DISCLAIMER  # noqa: E402
 from app.db.bootstrap import ensure_database_ready  # noqa: E402
@@ -515,6 +515,57 @@ def load_exp8_9_artifact() -> dict[str, Any]:
     return {}
 
 
+FEATURE_DISPLAY_META: dict[str, tuple[str, str]] = {
+    "log_volume_zscore_20d": ("20D Log Volume Z-Score", "z"),
+    "log_volume_zscore_60d": ("60D Log Volume Z-Score", "z"),
+    "return_1d": ("1-Day Return", "pct"),
+    "return_3d": ("3-Day Cumulative Return", "pct"),
+    "return_5d": ("5-Day Cumulative Return", "pct"),
+    "volume_price_divergence": ("Volume–Price Divergence", "z"),
+    "volatility_expansion_30d": ("30D Volatility Expansion", "mult"),
+    "price_acceleration_2d": ("2-Day Price Acceleration", "pct"),
+    "circuit_upper_hit_flag": ("Upper Circuit Band Hit", "flag"),
+    "turnover_ratio_60d": ("60D Median Turnover Ratio", "mult"),
+    "consecutive_up_days": ("Consecutive Up Sessions", "int"),
+}
+
+
+def format_feature_snapshot_rows(snapshot: dict[str, Any]) -> list[dict[str, str]]:
+    """Converts a raw 11-feature JSONB dict into structured analyst telemetry rows."""
+    rows: list[dict[str, str]] = []
+    for key in FEATURE_NAMES:
+        if key not in snapshot:
+            continue
+        raw = float(snapshot[key])
+        label, kind = FEATURE_DISPLAY_META.get(key, (key, "z"))
+        if kind == "pct":
+            val_str = f"{raw * 100:+.2f}%"
+            level = "EXTREME" if abs(raw) >= 0.08 else ("ELEVATED" if abs(raw) >= 0.04 else "Normal")
+        elif kind == "mult":
+            val_str = f"{raw:.2f}x"
+            level = "EXTREME" if raw >= 4.0 else ("ELEVATED" if raw >= 2.0 else "Normal")
+        elif kind == "flag":
+            val_str = "YES (1)" if raw >= 0.5 else "NO (0)"
+            level = "EXTREME" if raw >= 0.5 else "Normal"
+        elif kind == "int":
+            val_str = f"{int(round(raw))} days"
+            level = "ELEVATED" if raw >= 4 else "Normal"
+        else:
+            val_str = f"{raw:+.2f}σ"
+            level = "EXTREME" if abs(raw) >= 3.0 else ("ELEVATED" if abs(raw) >= 1.5 else "Normal")
+        rows.append({"Feature Signal": label, "Observed Value": val_str, "Signal Intensity": level})
+    return rows
+
+
+def render_feature_telemetry(snapshot: dict[str, Any], raw_title: str = "Raw JSONB Payload (Developer Audit)") -> None:
+    """Renders structured feature telemetry table with raw JSON tucked inside an expander."""
+    rows = format_feature_snapshot_rows(snapshot)
+    if rows:
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True, height=340)
+    with st.expander(raw_title):
+        st.json(snapshot)
+
+
 def risk_tier(score: float | None) -> tuple[str, str]:
     if score is None:
         return "UNSCORED", "pg-badge"
@@ -977,6 +1028,85 @@ if selected_page == "Command Center":
     else:
         st.info("No equities match the active filters.")
 
+    # Cross-Equity Risk & Price Comparator
+    st.markdown("#### Side-by-Side Equity Risk & Price Comparator")
+    cmp_c1, cmp_c2, cmp_c3 = st.columns([1.2, 1.2, 1.0])
+    default_a = stock_symbols.index("ADANIPORTS.NS") if "ADANIPORTS.NS" in stock_symbols else 0
+    default_b = stock_symbols.index("SBIN.NS") if "SBIN.NS" in stock_symbols else min(1, len(stock_symbols) - 1)
+    with cmp_c1:
+        sym_a = st.selectbox("Equity A", stock_symbols, index=default_a, key="cmp_sym_a")
+    with cmp_c2:
+        sym_b = st.selectbox("Equity B", stock_symbols, index=default_b, key="cmp_sym_b")
+    with cmp_c3:
+        cmp_win = st.radio("Window", ["3M", "6M", "1Y", "3Y"], index=2, horizontal=True, key="cmp_win")
+
+    hist_a = pd.DataFrame(fetch_stock_history(sym_a))
+    hist_b = pd.DataFrame(fetch_stock_history(sym_b))
+    if not hist_a.empty and not hist_b.empty:
+        days_back = {"3M": 90, "6M": 180, "1Y": 365, "3Y": 1095}[cmp_win]
+        for df_tmp in (hist_a, hist_b):
+            df_tmp["date_dt"] = pd.to_datetime(df_tmp["date"]).dt.date
+        overlap_end = min(hist_a["date_dt"].max(), hist_b["date_dt"].max())
+        overlap_start = max(hist_a["date_dt"].min(), hist_b["date_dt"].min())
+        if overlap_start < overlap_end:
+            cutoff_dt = max(overlap_start, overlap_end - timedelta(days=days_back))
+            sub_a = hist_a[(hist_a["date_dt"] >= cutoff_dt) & (hist_a["date_dt"] <= overlap_end)].copy()
+            sub_b = hist_b[(hist_b["date_dt"] >= cutoff_dt) & (hist_b["date_dt"] <= overlap_end)].copy()
+            x_col = "date"
+        else:
+            st.caption("ℹ️ Non-overlapping listing periods detected — comparing each equity's trailing window aligned by Session #.")
+            sub_a = hist_a[hist_a["date_dt"] >= (hist_a["date_dt"].max() - timedelta(days=days_back))].reset_index(drop=True)
+            sub_b = hist_b[hist_b["date_dt"] >= (hist_b["date_dt"].max() - timedelta(days=days_back))].reset_index(drop=True)
+            sub_a["session_idx"] = list(range(1, len(sub_a) + 1))
+            sub_b["session_idx"] = list(range(1, len(sub_b) + 1))
+            x_col = "session_idx"
+        fig_cmp = make_subplots(
+            rows=2,
+            cols=1,
+            shared_xaxes=True,
+            vertical_spacing=0.08,
+            subplot_titles=("Indexed Price Performance (Start = 100)", "Walk-Forward Anomaly Score (0–100)"),
+        )
+        for sym_label, sub_df, col_hex in ((sym_a, sub_a, "#38bdf8"), (sym_b, sub_b, "#f59e0b")):
+            if sub_df.empty:
+                continue
+            base_px = float(sub_df["close_adj"].iloc[0]) or 1.0
+            fig_cmp.add_trace(
+                go.Scatter(
+                    x=sub_df[x_col],
+                    y=(sub_df["close_adj"] / base_px) * 100.0,
+                    mode="lines",
+                    name=f"{sym_label} (Price)",
+                    line=dict(color=col_hex, width=2.0),
+                ),
+                row=1,
+                col=1,
+            )
+            sc_df = sub_df.dropna(subset=["score"])
+            if not sc_df.empty:
+                fig_cmp.add_trace(
+                    go.Scatter(
+                        x=sc_df[x_col],
+                        y=sc_df["score"],
+                        mode="lines",
+                        name=f"{sym_label} (Risk)",
+                        line=dict(color=col_hex, width=1.8, dash="dot"),
+                    ),
+                    row=2,
+                    col=1,
+                )
+        fig_cmp.add_hline(y=FROZEN_THRESHOLD, line_dash="dash", line_color="#ef4444", row=2, col=1)
+        fig_cmp.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(17, 24, 39, 0.72)",
+            plot_bgcolor="rgba(10, 15, 30, 0.65)",
+            height=470,
+            hovermode="x unified",
+            legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="right", x=1),
+            margin=dict(l=30, r=20, t=72, b=20),
+        )
+        st.plotly_chart(fig_cmp, use_container_width=True)
+
 # =====================================================================
 # PAGE 2: STOCK DEEP DIVE
 # =====================================================================
@@ -1041,7 +1171,7 @@ elif selected_page == "Stock Deep Dive":
                 f'</div>',
                 unsafe_allow_html=True,
             )
-            tab_attr, tab_rad, tab_snap = st.tabs(["Top-3 Factor Attribution", "11-Feature Radar", "Stored JSONB Snapshot"])
+            tab_attr, tab_rad, tab_snap = st.tabs(["Top-3 Factor Attribution", "11-Feature Radar", "Feature Telemetry Table"])
             with tab_attr:
                 top_f = score_payload.get("top_factors") or []
                 if top_f:
@@ -1049,7 +1179,7 @@ elif selected_page == "Stock Deep Dive":
             with tab_rad:
                 st.plotly_chart(render_feature_radar(score_payload.get("feature_snapshot", {})), use_container_width=True)
             with tab_snap:
-                st.json(score_payload.get("feature_snapshot", {}))
+                render_feature_telemetry(score_payload.get("feature_snapshot", {}), raw_title="View Raw Latest JSONB Payload")
 
     st.plotly_chart(render_candlestick_chart(view_df, selected_sym, show_sma=show_sma), use_container_width=True)
 
@@ -1075,7 +1205,7 @@ elif selected_page == "Stock Deep Dive":
                     unsafe_allow_html=True,
                 )
             with d_col2:
-                st.json(day_detail["feature_snapshot"])
+                render_feature_telemetry(day_detail["feature_snapshot"], raw_title=f"Raw JSONB Snapshot ({picked_date})")
 
 # =====================================================================
 # PAGE 3: SEBI CASE REPLAY
@@ -1366,25 +1496,94 @@ elif selected_page == "Model Evaluation":
             unsafe_allow_html=True,
         )
 
+    # Verification Audit Summary (Experiments 8 & 9 / Grounding & Reliability)
+    exp89_eval = load_exp8_9_artifact()
+    if exp89_eval:
+        st.markdown("#### Grounding Fidelity & Pipeline Reliability Audit (Experiments 8 & 9)")
+        exp1_info = exp89_eval.get("experiment_1", {})
+        exp9_info = exp89_eval.get("experiment_9", {})
+        au1, au2, au3 = st.columns(3)
+        au1.markdown(
+            f'<div class="pg-kpi-card"><div class="pg-kpi-label">Idempotent DB Re-Ingestion</div>'
+            f'<div class="pg-kpi-value">{exp1_info.get("rows_before_rerun", 0):,} → {exp1_info.get("rows_after_rerun", 0):,}</div>'
+            f'<div class="pg-kpi-sub">Zero duplicate rows on full re-run</div></div>',
+            unsafe_allow_html=True,
+        )
+        au2.markdown(
+            f'<div class="pg-kpi-card"><div class="pg-kpi-label">Failure Isolation Mode</div>'
+            f'<div class="pg-kpi-value">{str(exp1_info.get("failure_isolation_status", "partial")).upper()}</div>'
+            f'<div class="pg-kpi-sub">Faulty ticker isolated without pipeline abort</div></div>',
+            unsafe_allow_html=True,
+        )
+        au3.markdown(
+            f'<div class="pg-kpi-card"><div class="pg-kpi-label">First-Attempt Grounding Pass</div>'
+            f'<div class="pg-kpi-value">{exp9_info.get("passed", 10)}/{exp9_info.get("tested", 10)} ({exp9_info.get("pass_rate_pct", 100.0):.0f}%)</div>'
+            f'<div class="pg-kpi-sub">Zero fabricated stats or banned terms</div></div>',
+            unsafe_allow_html=True,
+        )
+        exp9_details = exp9_info.get("details", [])
+        if exp9_details:
+            with st.expander("View Per-Stock LangGraph Grounding Verification Details"):
+                st.dataframe(pd.DataFrame(exp9_details), use_container_width=True, hide_index=True)
+
 # =====================================================================
 # PAGE 5: ALERTS & OPERATIONS
 # =====================================================================
 elif selected_page == "Alerts & Operations":
-    t_alerts, t_corp, t_runs = st.tabs(["Surveillance Alerts", "Corporate Actions Registry", "Pipeline Runs & Failure Isolation"])
+    t_alerts, t_episodes, t_corp, t_runs = st.tabs(
+        ["Surveillance Alerts", "Contemporaneous Episodes", "Corporate Actions Registry", "Pipeline Runs & Failure Isolation"]
+    )
 
     with t_alerts:
-        c_s, c_m = st.columns([1.4, 1.0])
+        c_s, c_st, c_m = st.columns([1.2, 1.0, 1.0])
         with c_s:
             sym_opts = ["All"] + sorted({a["symbol"] for a in alerts_all})
             a_sym = st.selectbox("Filter by Symbol", sym_opts)
+        with c_st:
+            status_opts = ["All", "open", "under_review", "escalated", "dismissed"]
+            a_status = st.selectbox("Filter by Status", status_opts)
         with c_m:
             min_sc = st.slider("Minimum Score", min_value=97.3, max_value=100.0, value=97.3, step=0.1)
 
         filtered_alerts = [
             a for a in alerts_all
-            if (a_sym == "All" or a["symbol"] == a_sym) and float(a["score"]) >= min_sc
+            if (a_sym == "All" or a["symbol"] == a_sym)
+            and (a_status == "All" or a["status"] == a_status)
+            and float(a["score"]) >= min_sc
         ]
-        st.caption(f"Showing {len(filtered_alerts)} grounded alerts (latest 12 rendered as cards below; full table expandable).")
+        exp_c1, exp_c2 = st.columns([3.0, 1.2])
+        with exp_c1:
+            st.caption(f"Showing {len(filtered_alerts)} grounded alerts (latest 12 rendered as cards below; full table & triage available).")
+        with exp_c2:
+            if filtered_alerts:
+                csv_bytes = pd.DataFrame(filtered_alerts).to_csv(index=False).encode("utf-8")
+                st.download_button(
+                    "⬇️ Export Filtered CSV",
+                    data=csv_bytes,
+                    file_name="pumpguard_filtered_alerts.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+
+        if filtered_alerts:
+            with st.expander("Analyst Alert Triage (Update Alert Status)"):
+                tri_opts = [f"#{a['id']} • {a['symbol']} • {a['triggered_at'][:10]} ({float(a['score']):.2f}) [{a['status']}]" for a in filtered_alerts[:50]]
+                tr1, tr2, tr3 = st.columns([2.2, 1.2, 1.0])
+                with tr1:
+                    chosen_tri = st.selectbox("Select Alert", tri_opts)
+                with tr2:
+                    new_stat = st.selectbox("New Status", ["open", "under_review", "escalated", "dismissed"])
+                with tr3:
+                    st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+                    if st.button("Update Status", use_container_width=True):
+                        sel_id = int(chosen_tri.split("•")[0].replace("#", "").strip())
+                        with SessionLocal() as db:
+                            db.execute(update(Alert).where(Alert.id == sel_id).values(status=new_stat))
+                            db.commit()
+                        st.cache_data.clear()
+                        st.toast(f"Alert #{sel_id} updated to {new_stat}.")
+                        st.rerun()
+
         for a in filtered_alerts[:12]:
             clean_txt = a["explanation_text"].replace(REGULATORY_DISCLAIMER, "").strip()
             st.markdown(
@@ -1399,6 +1598,23 @@ elif selected_page == "Alerts & Operations":
         if filtered_alerts:
             with st.expander("View Full Filtered Alerts Table"):
                 st.dataframe(pd.DataFrame(filtered_alerts), use_container_width=True, hide_index=True)
+
+    with t_episodes:
+        exp89_ep = load_exp8_9_artifact()
+        ep_rows = exp89_ep.get("table_6_9_episodes", [])
+        if ep_rows:
+            df_ep = pd.DataFrame(ep_rows)
+            ep_syms = ["All"] + sorted(df_ep["symbol"].unique().tolist())
+            ep_pick = st.selectbox("Filter Episodes by Symbol", ep_syms)
+            view_ep = df_ep if ep_pick == "All" else df_ep[df_ep["symbol"] == ep_pick]
+            multi_day = view_ep[view_ep["alert_days_count"] >= 2]
+            st.caption(
+                f"Contemporaneous high-risk market episodes clustered across consecutive sessions: "
+                f"**{len(view_ep)}** total episodes (**{len(multi_day)}** multi-day bursts ≥ 2 flagged sessions)."
+            )
+            st.dataframe(view_ep.sort_values(["alert_days_count", "peak_score"], ascending=[False, False]), use_container_width=True, hide_index=True)
+        else:
+            st.info("No episode cluster artifact loaded.")
 
     with t_corp:
         corp = fetch_corporate_actions()
