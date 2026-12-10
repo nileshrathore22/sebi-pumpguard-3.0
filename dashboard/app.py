@@ -42,7 +42,7 @@ from app.scheduler.worker import sync_live_group_a  # noqa: E402
 ensure_database_ready()
 
 FROZEN_THRESHOLD = 97.30
-API_URL = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
+API_URL = os.getenv("API_URL", "").strip().rstrip("/")
 
 st.set_page_config(
     page_title="PumpGuard | Market Surveillance Terminal",
@@ -264,9 +264,11 @@ st.markdown(
 
 
 def _api_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """Attempts to fetch JSON from FastAPI backend; returns None if unreachable."""
+    """Attempts to fetch JSON from FastAPI backend when API_URL is configured; returns None otherwise."""
+    if not API_URL:
+        return None
     try:
-        resp = httpx.get(f"{API_URL}{path}", params=params, timeout=2.0)
+        resp = httpx.get(f"{API_URL}{path}", params=params, timeout=1.5)
         if resp.status_code == 200:
             return dict(resp.json())
     except Exception:
@@ -274,7 +276,7 @@ def _api_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any] 
     return None
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_stocks() -> list[dict[str, Any]]:
     data = _api_get("/stocks")
     if data and "stocks" in data:
@@ -310,7 +312,7 @@ def fetch_stocks() -> list[dict[str, Any]]:
         return out
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_stock_score(symbol: str) -> dict[str, Any] | None:
     data = _api_get(f"/stocks/{symbol}/score")
     if data:
@@ -329,7 +331,7 @@ def fetch_stock_score(symbol: str) -> dict[str, Any] | None:
         }
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_stock_history(symbol: str) -> list[dict[str, Any]]:
     data = _api_get(f"/stocks/{symbol}/history", params={"limit": 3000})
     if data and "history" in data:
@@ -364,7 +366,7 @@ def fetch_stock_history(symbol: str) -> list[dict[str, Any]]:
         ]
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_score_row_for_date(symbol: str, target_date: str) -> dict[str, Any] | None:
     with SessionLocal() as db:
         dt = date.fromisoformat(target_date)
@@ -393,7 +395,7 @@ def fetch_score_row_for_date(symbol: str, target_date: str) -> dict[str, Any] | 
         return {**payload, "explanation": exp["explanation"]}
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_cases() -> list[dict[str, Any]]:
     data = _api_get("/cases")
     if data and "cases" in data:
@@ -423,7 +425,7 @@ def fetch_cases() -> list[dict[str, Any]]:
         ]
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_alerts() -> list[dict[str, Any]]:
     data = _api_get("/alerts", params={"limit": 400})
     if data and "alerts" in data:
@@ -445,7 +447,7 @@ def fetch_alerts() -> list[dict[str, Any]]:
         ]
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_pipeline_runs() -> list[dict[str, Any]]:
     data = _api_get("/pipeline-runs")
     if data and "runs" in data:
@@ -467,7 +469,7 @@ def fetch_pipeline_runs() -> list[dict[str, Any]]:
         ]
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_corporate_actions() -> list[dict[str, Any]]:
     with SessionLocal() as db:
         rows = db.execute(
@@ -485,7 +487,7 @@ def fetch_corporate_actions() -> list[dict[str, Any]]:
         ]
 
 
-@st.cache_data(ttl=120)
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_score_distribution_sample() -> list[float]:
     """Fetches Group A scores for interactive exploratory threshold analysis."""
     with SessionLocal() as db:
@@ -495,6 +497,7 @@ def fetch_score_distribution_sample() -> list[float]:
         return [float(r) for r in rows]
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
 def load_backtest_artifact() -> dict[str, Any]:
     p = Path("data/artifacts/backtest_results.json")
     if p.exists():
@@ -503,6 +506,7 @@ def load_backtest_artifact() -> dict[str, Any]:
     return {}
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
 def load_exp8_9_artifact() -> dict[str, Any]:
     p = Path("data/artifacts/experiments_8_9_results.json")
     if p.exists():
