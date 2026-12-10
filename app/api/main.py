@@ -33,10 +33,14 @@ from app.cache.client import CacheClient, cache_client
 from app.core.config import settings
 from app.core.constants import REGULATORY_DISCLAIMER
 from app.core.logging import logger
+from app.db.bootstrap import ensure_database_ready
 from app.db.models import Alert, AnomalyScore, PipelineRun, PriceHistory, SEBICase, Stock
 from app.db.session import get_db
 from app.evaluation.runner import run_evaluation
 from app.explain.graph import generate_grounded_explanation, load_score_payload_from_db
+
+if settings.ENVIRONMENT != "test":
+    ensure_database_ready()
 
 FROZEN_EVAL_THRESHOLD = 97.30
 
@@ -93,6 +97,11 @@ def list_stocks(db: Session = Depends(get_db)) -> StockListResponse:
             .order_by(AnomalyScore.as_of_date.desc())
             .limit(1)
         ).scalar_one_or_none()
+        all_scores = db.execute(
+            select(AnomalyScore.score).where(AnomalyScore.symbol == s.symbol)
+        ).scalars().all()
+        n_scored = len(all_scores)
+        n_flagged = sum(1 for sc in all_scores if sc >= FROZEN_EVAL_THRESHOLD)
         items.append(
             StockItem(
                 symbol=s.symbol,
@@ -103,6 +112,9 @@ def list_stocks(db: Session = Depends(get_db)) -> StockListResponse:
                 liquidity_band=s.liquidity_band,
                 latest_score=round(float(latest.score), 2) if latest else None,
                 latest_score_date=latest.as_of_date if latest else None,
+                scored_days=n_scored,
+                flagged_days=n_flagged,
+                flagged_per_1000=round((n_flagged / n_scored) * 1000.0, 2) if n_scored else 0.0,
             )
         )
 

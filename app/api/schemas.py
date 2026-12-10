@@ -22,6 +22,9 @@ class StockItem(BaseModel):
     liquidity_band: str | None = None
     latest_score: float | None = None
     latest_score_date: date | None = None
+    scored_days: int = 0
+    flagged_days: int = 0
+    flagged_per_1000: float = 0.0
 
 
 class StockListResponse(BaseModel):
